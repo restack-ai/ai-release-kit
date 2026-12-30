@@ -137,6 +137,11 @@ class PinTest(unittest.TestCase):
             with self.subTest(claim=claim), self.assertRaises(GateError):
                 check_claim(claim, "Apache-2.0")
 
+    def test_a_short_license_claim_cannot_choose_terms_for_the_reviewer(self):
+        for reviewed in ("GPL-3.0-only", "GPL-3.0-or-later"):
+            with self.subTest(reviewed=reviewed), self.assertRaises(GateError):
+                check_claim("gpl-3.0", reviewed)
+
     def test_read_pin_returns_the_committed_bytes(self):
         self.assertEqual(read_pin(self.record, self.model), (self.pin, encode(self.pin)))
         evidence = self.root / "model.pin.json"

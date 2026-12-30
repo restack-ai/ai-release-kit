@@ -206,6 +206,17 @@ class RegistryTest(unittest.TestCase):
                 self.registry.versions[reference] = found, NEW
                 self.refused("expected size or SHA-256", fetch_model, self.component(), self.store)
 
+    def test_restore_tolerates_only_a_change_in_license_case(self):
+        self.pin(MLFLOW)
+        self.blob().unlink()
+        for claim in ("MIT", "other", None):
+            self.registry.change(MLFLOW, license=claim)
+            self.registry.log.clear()
+            self.refused("license differs", fetch_model, self.component(), self.store)
+            self.assertFalse(self.registry.downloads())
+        self.registry.change(MLFLOW, license="Apache-2.0")
+        self.assertTrue(fetch_model(self.component(), self.store))
+
     def test_stale_identity_stops_before_the_download(self):
         file = snapshot(HUB, OLD).files[FILE]
         for ref, changes in (

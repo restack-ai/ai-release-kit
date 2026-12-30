@@ -140,8 +140,10 @@ def fetch_model(component, store, *, auth=False):
 
     token = _token(pin["ref"], auth)
     snapshot = resolve(pin["ref"], [path], token)
-    for field in ("ref", "origin_sha256", "source_id", "license"):
+    for field in ("ref", "origin_sha256", "source_id"):
         require(getattr(snapshot, field) == pin[field], f"{name}: registry {field} differs from the pin")
+    require((snapshot.license or "").casefold() == (pin["license"] or "").casefold(),
+            f"{name}: registry license differs from the pin")
     remote = snapshot.files[path]
     require(remote.size in (None, pin["size"]) and remote.sha256 in (None, value),
             f"{name}: registry file differs from the pin")

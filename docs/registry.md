@@ -122,7 +122,9 @@ Commit `release.json`, the card and the notices. With Git available, the kit war
 4. Run `pin-model` with the new reference and an independent `--sha256`.
 5. Review the `release.json` diff and the pin together. Run `check`, then commit.
 
-The component license must be in the `policy.json` allowlist. If the registry states a license, it must equal the component's license, ignoring case. MLflow has no license field, so the kit reads a `license` tag on the model version. A missing, `other` or `unknown` claim gives a warning, and you must confirm the terms with the publisher. A matching claim is still only the uploader's statement. Keep the old pin and weights while you need to verify or sign older releases.
+The component license must be in the `policy.json` allowlist. If the registry states a license, it must equal the component's license, ignoring case. MLflow has no license field, so the kit reads a `license` tag on the model version. A missing, `other` or `unknown` claim gives a warning, and you must confirm the terms with the publisher. A matching claim is still only the uploader's statement. Do not infer license terms from shortened labels. For example, `gpl-3.0` does not match `GPL-3.0-only` or `GPL-3.0-or-later`. Confirm an exact identifier with the publisher before proceeding.
+
+Keep the old pin and weights while you need to verify or sign older releases. When restoring from the registry, the recorded license claim must still match, ignoring case. If the claim disappears or changes, review the new metadata first.
 
 ## Hand over and restore the store
 
