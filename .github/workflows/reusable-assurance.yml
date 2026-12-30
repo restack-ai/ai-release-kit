@@ -19,6 +19,12 @@ on:
       artifact_id:
         description: Candidate artifact ID on a successful product tag push. Empty for scans.
         value: ${{ jobs.scan.outputs.artifact_id }}
+      bundle_name:
+        description: File name of the verified candidate ZIP inside the artifact. Empty for scans.
+        value: ${{ jobs.scan.outputs.bundle_name }}
+      bundle_sha256:
+        description: SHA-256 of the candidate ZIP inside the artifact. Empty for scans.
+        value: ${{ jobs.scan.outputs.bundle_sha256 }}
 
 permissions:
   contents: read
@@ -91,6 +97,8 @@ jobs:
     timeout-minutes: 40
     outputs:
       artifact_id: ${{ steps.handoff.outputs.artifact_id }}
+      bundle_name: ${{ steps.bundle.outputs.bundle_name }}
+      bundle_sha256: ${{ steps.bundle.outputs.bundle_sha256 }}
     env:
       KIT_CANDIDATE_ON_TAG: ${{ inputs.candidate_on_tag }}
     steps:
@@ -128,6 +136,11 @@ jobs:
         run: |
           python -I -m pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
           python -I tools/validate_bom.py "$RUNNER_TEMP/result/candidate/bundle/sbom.cdx.json"
+      - name: Match the ZIP to its checksum and private receipt
+        id: bundle
+        if: steps.gate.outputs.candidate == 'true'
+        working-directory: kit
+        run: python -I tools/bundle_subject.py "$RUNNER_TEMP/result/candidate" >> "$GITHUB_OUTPUT"
       - name: Stage only the reviewed distribution files
         id: upload
         if: steps.gate.outputs.candidate == 'true'
