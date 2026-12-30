@@ -64,6 +64,10 @@ class ExampleMonitorTest(unittest.TestCase):
                     self.assertRegex(hit["id"], r"\ADEMO-2026-[0-9]{3}\Z")
                     self.assertTrue(re.match(r"pkg:[a-z]+/demo-", hit["purl"]), hit["purl"])
 
+    def test_output_with_parent_steps_only_creates_the_requested_directory(self):
+        self.assertEqual(self.run_example("unused/../example").returncode, 0)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["example"])
+
     def test_existing_or_supported_destination_is_left_alone(self):
         self.assertEqual(self.run_example("try").returncode, 0)
         (self.root / "empty").mkdir()

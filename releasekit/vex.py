@@ -133,7 +133,7 @@ def pending(key, observed, as_of):
 
 
 def assess(releases, path, as_of):
-    """Annotate every hit in place. Return the file state, next draft and current review."""
+    """Annotate the releases and their findings in place. Return the file state, next draft and current review."""
     hits = {}
     for release in releases:
         rows = release["findings"]

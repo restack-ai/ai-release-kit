@@ -83,6 +83,8 @@ def scan_report(name, advisories, now):
 
 
 def create(dest):
+    if ".." in dest.parts:
+        dest = dest.parent.resolve() / dest.name
     require(not dest.resolve().is_relative_to(ROOT / "supported"),
             "choose a directory outside supported")
     now = datetime.now(timezone.utc).replace(microsecond=0)

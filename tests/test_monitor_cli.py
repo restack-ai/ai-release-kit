@@ -112,6 +112,7 @@ class MonitorCliTest(unittest.TestCase):
             "low.cdx.json: reviewed 1 findings", f"nested.cdx.json: {failed}", f"text.cdx.json: {failed}"])
         self.assertIn("1 blocking, 4 incomplete, 1 below the threshold, 1 without findings", done.stdout)
         self.assertIn(CANNOT_APPROVE, done.stdout)
+        self.assertIn("The draft omits unchecked releases", done.stdout)
         self.assertNotIn("Supported releases scanned", done.stdout)
         self.assertEqual(done.stderr, "STOP: follow up on 5 supported release(s); "
                                       "incomplete coverage of 4 release(s)\n")
@@ -254,6 +255,13 @@ class MonitorCliTest(unittest.TestCase):
             done = self.kit("--out", "new", "dashboard", folder, code=1)
             self.assertEqual(done.stderr, "STOP: missing or malformed monitor summary\n")
         self.assertFalse((self.caller / "new").exists())
+
+    def test_resolving_output_never_creates_intermediate_paths_in_evidence(self):
+        evidence = self.archive({"clean": scan()})
+        destination = evidence / "unused/../../result"
+        self.kit("--out", destination, "dashboard", evidence)
+        self.assertFalse((evidence / "unused").exists())
+        self.assertTrue((self.root / "result/dashboard/dashboard.html").is_file())
 
     def test_empty_index_cannot_check_a_vex_file(self):
         self.enroll({})

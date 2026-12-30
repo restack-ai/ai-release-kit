@@ -385,6 +385,8 @@ def write_dashboard(evidence, output, vex_path):
     files = {"report.json": encode(report), "dashboard.html": render(report)}
     if draft:
         files["draft.openvex.json"] = encode(draft)
+        if any(r["result"] == "error" for r in releases):
+            print("The draft omits unchecked releases. Restore coverage before replacing a review.")
     if reviewed:
         files["reviewed.openvex.json"] = encode(reviewed)
     # Only monitor reports beside its own evidence. Any other destination must be new.
@@ -414,9 +416,10 @@ def recheck_releases(args, output):
 
 
 def replay_evidence(args, output):
+    output = output.parent.resolve() / output.name
     require(not output.exists() and not output.is_symlink(),
             "dashboard output already exists, choose a new --out")
-    require(not output.resolve().is_relative_to(args.evidence.resolve()),
+    require(not output.is_relative_to(args.evidence.resolve()),
             "write the dashboard outside the monitor evidence")
     problems = write_dashboard(args.evidence, output, args.vex)
     require(not problems, "; ".join(problems))
