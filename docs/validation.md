@@ -1,4 +1,4 @@
-# Validation for 0.4.0
+# Validation for 0.5.0
 
 Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the output for skipped tests and see [local requirements](../CONTRIBUTING.md#local-checks). The reusable assurance workflow runs this suite from the staged kit on each invocation.
 
@@ -8,6 +8,9 @@ Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the 
 | [Tag routing](../tests/test_gate.py) | Runs the shipped [gate](../tools/gate-release.sh) and CLI against a temporary Git repository with two tags on the same commit. Checks the caller settings, failure path and public upload paths. |
 | [Artifact handoff](../tests/test_handoff.py) | Runs both ID checks. Empty, malformed and non-ASCII IDs must leave the output empty. |
 | [Monitoring](../tests/test_adoption.py) | Counts successful rechecks. An empty index or a failing scan cannot produce a successful count. |
+| [Monitor CLI](../tests/test_monitor_cli.py) and [workflow](../tests/test_monitor_workflow.py) | Check the exit status, evidence retention, input locations and optional VEX path. |
+| [Evidence replay](../tests/test_triage.py) and [OpenVEX](../tests/test_vex.py) | Reconcile scanner rows, exercise all four review statuses and reject inconsistent evidence. Check the exact 90-day boundary and changes to severity and suggested fixes. |
+| [Dashboard](../tests/test_dashboard.py) and [example](../tests/test_example_monitor.py) | Check data escaping, the page's content security policy and the built-in fictional records. |
 | [Registry HTTP](../tests/test_registry_http.py) and [resolution](../tests/test_registries.py) | Check redirects, token handling, sizes, exact source identities and truncated transfers with local fixtures. |
 | [Pin rules](../tests/test_pins.py) and [model store](../tests/test_registry.py) | Check the private record, license claim, content hashes, safe replacement and cache reuse. |
 | [Registry CLI](../tests/test_model_commands.py) and [release](../tests/test_pinned_release.py) | Restore files in both layouts and replay reviews without registry access. Exercise the Git checkout, failed scans and signing. |
@@ -19,6 +22,15 @@ Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the 
 The offline suite uses scanner fixtures. It checks selected workflow settings as text. Use the [hosted trial](#first-github-hosted-trial) to verify GitHub expression evaluation, private kit sharing and the artifact ID returned by the service. Use a separate test repository and keep trial SBOMs out of your production support index.
 
 `actionlint` 1.7.12 flags the [`$/` action syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) and the [job workflow identity fields](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). In the assurance and monitoring jobs, check that the hosted log records the expected kit repository and full commit SHA.
+
+## Vulnerability review checks
+
+1. Run the [offline demo](vex.md#try-it-offline) in a new folder. The page should show 13 findings across five releases. Check that the seven blocking findings remain visible even when a reviewer reported `fixed` or `not_affected`.
+2. Open the page offline. Select a chart segment, expand a finding with the keyboard and compare its advisory across releases. Reset the filters. At a phone width, check the finding details, notes and full package URLs.
+3. Replay the original evidence using the unedited draft as `--vex`. Expect a rejected document, a nonzero exit and a report with no applied reviews. Verify a copy with an expired statement and confirm the affected review is marked stale. Keep the original file unchanged.
+4. In a separate test checkout, enroll known SBOMs and use the pinned Grype. Check a passing release, a blocking release and an incorrect digest. Compare the raw matches, per-file reviews and dashboard entries. The failed scan should have unknown coverage and leave its siblings visible.
+5. Repeat with a reviewed VEX file. Check that the review changes no per-file decisions. A blocking monitor run still fails. A complete offline replay can succeed with historical blocking findings. A stale or unmatched statement fails both commands.
+6. If the caller retains [sealed reports](github.md#replay-monitoring-evidence), recover both a passing and a failing run. Check the encrypted artifact digest, decrypt on a trusted machine and replay the same evidence. Review times are evaluated again. Keep the HTML and JSON private.
 
 ## Registry checks
 
