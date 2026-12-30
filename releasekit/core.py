@@ -41,10 +41,12 @@ def encode(obj):
     return (json.dumps(obj, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
-def start_evidence(folder, source_map):
+def start_evidence(folder, source_map, pin_files=None):
     folder.mkdir(parents=True, exist_ok=False)
     if source_map is not None:
         (folder / "source-map.json").write_bytes(encode(source_map))
+    for name, data in (pin_files or {}).items():
+        (folder / name).write_bytes(data)
 
 
 def sha(data):
@@ -188,7 +190,8 @@ def check_component(c, ids, policy):
                 "expected one Docker tar and an immutable registry digest")
 
 
-def load_project(project, refresh=False, *, verify_only=False):
+def load_project(project, refresh=False, *, verify_only=False, pins=None):
+    from .pins import inventory_at
     manifest = read(project / "release.json")
     policy = read(project / "policy.json")
     exact(manifest, "name version supplier license components", "release")
@@ -206,14 +209,14 @@ def load_project(project, refresh=False, *, verify_only=False):
             {p.name for p in root.iterdir()} == ids, "payload does not match component IDs")
     for c in items:
         folder = root / c["id"]
-        actual = files_under(folder)
+        actual = inventory_at(folder, c, pins)
         if refresh:
             c["files"] = actual
         require(actual == c["files"], f"{c['id']}: file set or SHA-256 changed")
         check_component(c, ids, policy)
         if c["type"] == "machine-learning-model":
             for key in ("weights", "card"):
-                require((folder / c["model"][key]).stat().st_size > 0, f"empty {key}")
+                require(actual[c["model"][key]] != sha(b""), f"empty {key}")
     validate_policy(policy, {c["id"]: c for c in items}, allow_expired=verify_only)
     check_license(manifest, policy)
     return manifest, policy

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .core import (digest, encode, exact, files_under, identity, label, load_project,
                    read, require, segment, token)
+from .pins import inventory_at, pin_id
 
 REPOSITORY = r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_][a-zA-Z0-9._-]{0,99}"
 COMMIT = r"[a-f0-9]{40}"
@@ -130,7 +131,7 @@ def _copy_tree(repo, item, root, metadata):
     require(metadata.is_file() and seen, f"{item['id']}: component.json and files/ required")
 
 
-def assemble(path, repos, staging):
+def assemble(path, repos, staging, pins=None):
     """Build a temporary single-project view and a separate, private source map."""
     require(repos is not None and repos.is_dir(), "supply --repos or KIT_REPOS with pinned clones")
     policy = path.parent / "policy.json"
@@ -150,7 +151,8 @@ def assemble(path, repos, staging):
         component = read(descriptor)
         require(component["id"] == key and component["version"] == item["version"],
                 f"{key}: component ID or version differs from the plan")
-        require(component["files"] == files_under(root), f"{key}: pinned file inventory mismatch")
+        require(component["files"] == inventory_at(root, component, pins),
+                f"{key}: pinned file inventory mismatch")
         manifest["components"].append(component)
         source_map["components"].append({**item, "component_sha256": digest(descriptor),
                                          "files_sha256": identity(component)})
@@ -161,19 +163,24 @@ def assemble(path, repos, staging):
     return source_map
 
 
-def export_component(project, component_id, dest):
+def export_component(project, component_id, dest, pins=None):
     """Prepare a source contract from a known project. This does not grant approval."""
-    manifest, _ = load_project(project)
+    manifest, _ = load_project(project, pins=pins)
     item = next((c for c in manifest["components"] if c["id"] == component_id), None)
     require(item, "unknown component id")
     require(not dest.exists() and not dest.is_symlink(), "choose a new destination")
     require(not dest.resolve().is_relative_to((project / "payload").resolve()),
             "export outside the payload")
+    source = project / "payload" / component_id
+    omitted = source / item["model"]["weights"] if pin_id(item) else None
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         staged = Path(tmp) / "component"
         folder = staged / "files"
-        shutil.copytree(project / "payload" / component_id, folder, symlinks=True)
-        require(files_under(folder) == item["files"], "component changed during export")
+        shutil.copytree(source, folder, symlinks=True,
+                        ignore=lambda parent, names: [n for n in names if Path(parent, n) == omitted])
+        kept = {name: value for name, value in item["files"].items() if source / name != omitted}
+        require(files_under(folder) == kept, "component changed during export")
         (staged / "component.json").write_bytes(encode(item))
         staged.rename(dest)
+    return omitted

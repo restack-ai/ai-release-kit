@@ -13,13 +13,16 @@ from . import provenance
 from .bundle import build, verify
 from .core import (SEVERITIES, digest, encode, exception_expiry, identity, load_project,
                    read, require, start_evidence)
-from .scanners import check_review_evidence, discover, monitor, review
+from .pins import pin_id
+from .scanners import check_pin, check_review_evidence, discover, monitor, review
 from .sources import assemble, export_component, fetch_sources, repository_slug
+
+SECRETS = {"COSIGN_PASSWORD", "HF_TOKEN", "MLFLOW_TRACKING_TOKEN"}
 
 
 def git(directory, *args):
-    # Git can start configured helpers, so keep the signing password out of its environment.
-    env = {key: value for key, value in os.environ.items() if key != "COSIGN_PASSWORD"}
+    # Git can start configured helpers, so keep the kit's secrets out of its environment.
+    env = {key: value for key, value in os.environ.items() if key not in SECRETS}
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
     return subprocess.check_output(["git", "-C", str(directory), *args], env=env, text=True).strip()
 
@@ -56,6 +59,24 @@ def pinned_inputs(config, source_map):
             "product inputs changed after assembly")
 
 
+def private_pins(command, project, manifest, store):
+    """Return the exact registry pins that a review must retain, by evidence file name."""
+    pinned = [c for c in manifest["components"] if pin_id(c)]
+    if not pinned or command not in ("check", "scan", "candidate"):
+        return {}
+    if store is None:
+        require(command != "candidate", "supply --pins or KIT_PINS with the private registry pins")
+        warn("Private registry pins were not checked. Supply --pins or KIT_PINS.")
+        return {}
+    return {f"{c['id']}.pin.json": check_pin(store / "pins" / f"{pin_id(c)}.json", c, project, store)
+            for c in pinned}
+
+
+def unchanged(path, data, name):
+    require(not path.is_symlink() and path.is_file() and path.read_bytes() == data,
+            f"private {name} changed")
+
+
 def check_plan_pin(source_map):
     approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
     if approved:
@@ -76,10 +97,11 @@ def attestation(args, config, project, loaded, source_map):
 
     def inspect():
         commit = source(config, manifest, verify_only=verify_only)
-        require(load_project(project, verify_only=verify_only) == loaded, "inputs changed after loading")
+        require(load_project(project, verify_only=verify_only, pins=args.pins) == loaded,
+                "inputs changed after loading")
         if source_map:
             pinned_inputs(config, source_map)
-        checksum = verify(archive, project, manifest, "candidate")
+        checksum = verify(archive, project, manifest, "candidate", args.pins)
         release = provenance.describe(project, manifest, commit, checksum, source_map)
         require(archive.name == release.archive, f"expected an archive named {release.archive}")
         return release
@@ -96,7 +118,7 @@ def attestation(args, config, project, loaded, source_map):
     require(not bundle.exists() and not bundle.is_symlink(), f"{bundle} already exists")
     release = inspect()
     run = provenance.check_receipt(release, args.evidence, repository, builder)
-    check_review_evidence(manifest, args.evidence)
+    check_review_evidence(project, manifest, args.evidence, args.pins)
     statement = provenance.statement(release, repository, builder, run)
     signed = cosign.sign(archive, statement, args.key, args.public_key)
     require(inspect() == release, "release changed while signing")
@@ -116,6 +138,8 @@ def arguments(argv):
                         help="product sources.json for multi-repository mode")
     parser.add_argument("--repos", type=Path, default=os.getenv("KIT_REPOS") or None,
                         help="directory of pinned component clones")
+    parser.add_argument("--pins", type=Path, default=os.getenv("KIT_PINS") or None,
+                        help="private store of registry pins and model bytes")
     parser.add_argument("--out", type=Path, default="out")
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {
@@ -162,12 +186,14 @@ def process(args, project, source_map=None):
     output = args.out / command
     config = args.sources or project / "release.json"
     verify_only = command in ("verify", "verify-attestation")
-    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only)
+    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only,
+                                    pins=args.pins)
     if verify_only and policy["exceptions"]:
         today, expired = exception_expiry(policy)
         if expired:
             noun = "exception" if expired == 1 else "exceptions"
             warn(f"{expired} expired policy {noun} as of {today} UTC. Review before reuse.")
+    pin_files = private_pins(command, project, manifest, args.pins)
     if command == "lock":
         require(not config.is_symlink(), "refusing to write through a link")
         config.write_bytes((json.dumps(manifest, indent=2) + "\n").encode())
@@ -179,7 +205,7 @@ def process(args, project, source_map=None):
         print("Local inventory matches. Vulnerabilities have not been scanned.")
         return
     if command == "verify":
-        value = verify(args.archive, project, manifest, "demo" if args.demo else "candidate")
+        value = verify(args.archive, project, manifest, "demo" if args.demo else "candidate", args.pins)
         print("Verified members against the selected inventory. ZIP SHA-256", value)
         return
     if command in ("attest", "verify-attestation"):
@@ -197,15 +223,15 @@ def process(args, project, source_map=None):
     output.mkdir(parents=True)
     private = output / "private"
     if command in ("scan", "candidate"):
-        review(project, manifest, policy, private, source_map=source_map)
-        require(load_project(project) == (manifest, policy), "inputs changed during scan")
+        review(project, manifest, policy, private, source_map=source_map, pin_files=pin_files)
+        require(load_project(project, pins=args.pins) == (manifest, policy), "inputs changed during scan")
     elif source_map:
         start_evidence(private, source_map)
     if source_map:
         pinned_inputs(config, source_map)
-        recorded = private / "source-map.json"
-        require(not recorded.is_symlink() and recorded.is_file() and
-                recorded.read_bytes() == encode(source_map), "private source map changed")
+        unchanged(private / "source-map.json", encode(source_map), "source map")
+    for name, data in pin_files.items():
+        unchanged(private / name, data, name)
     if command == "scan":
         print("Live scan passed policy. Human review still required.")
         return
@@ -215,7 +241,7 @@ def process(args, project, source_map=None):
         print("DEMO ONLY. No scanner ran. Do not publish.")
     with tempfile.TemporaryDirectory(dir=output) as temp:
         staging = Path(temp) / "bundle"
-        path, checksum = build(staging, project, manifest, command)
+        path, checksum = build(staging, project, manifest, command, args.pins)
         if command == "candidate":
             release = provenance.describe(project, manifest, commit, checksum, source_map)
             receipt = provenance.make_receipt(release, private, approved)
@@ -252,13 +278,15 @@ def cli(argv=None):
         print("Fetched pinned public commits into", args.dest)
     elif command == "export-component":
         require(not args.sources, "export from a single project")
-        export_component(args.project, args.component, args.dest)
+        omitted = export_component(args.project, args.component, args.dest, args.pins)
         print("Review exported files and descriptor in", args.dest)
+        if omitted:
+            print("Registry weights stay out of the export:", omitted.name)
     elif args.sources:
         require(command != "lock", "change component hashes in the source repository")
         with tempfile.TemporaryDirectory() as folder:
             staging = Path(folder)
-            source_map = assemble(args.sources, args.repos, staging)
+            source_map = assemble(args.sources, args.repos, staging, args.pins)
             process(args, staging, source_map)
     else:
         require(not args.repos, "--repos requires --sources")

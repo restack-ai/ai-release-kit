@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
                    read, require, start_evidence)
+from .pins import pin_id, read_pin, weight_path
 
 
 def run_json(tool, args, dest):
@@ -109,7 +110,15 @@ def review_identity(component):
             "files_sha256": identity(component)}
 
 
-def check_review_evidence(manifest, evidence):
+def check_pin(path, component, project, pins):
+    """Return the exact private pin once it matches the component and its weight file."""
+    pin, data = read_pin(path, component)
+    weights = weight_path(project / "payload" / component["id"], component, pins)
+    require(weights.stat().st_size == pin["size"], f"{component['id']}: registry pin has another size")
+    return data
+
+
+def check_review_evidence(project, manifest, evidence, pins):
     rows = read(evidence / "reviews.json")
     require(isinstance(rows, list) and len(rows) == len(manifest["components"]),
             "incomplete component reviews")
@@ -117,6 +126,8 @@ def check_review_evidence(manifest, evidence):
         key = component["id"]
         require(all(row[k] == v for k, v in review_identity(component).items()),
                 f"{key}: review describes a different component")
+        if pin_id(component):
+            check_pin(evidence / f"{key}.pin.json", component, project, pins)
         if component["type"] not in SOFTWARE:
             continue
         for tool in ("syft", "grype"):
@@ -131,8 +142,8 @@ def check_review_evidence(manifest, evidence):
                 f"{key}: unresolved blocking findings")
 
 
-def review(project, manifest, policy, evidence, *, source_map=None):
-    start_evidence(evidence, source_map)
+def review(project, manifest, policy, evidence, *, source_map=None, pin_files=None):
+    start_evidence(evidence, source_map, pin_files)
     rows = []
     for c in manifest["components"]:
         key = c["id"]
