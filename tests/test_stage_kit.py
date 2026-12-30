@@ -66,7 +66,8 @@ class StageKitTest(unittest.TestCase):
         self.assertFalse(outside.exists())
 
     def test_missing_workflow_identity_rejected(self):
-        for change in ({"KIT_REPO": ""}, {"KIT_SHA": ""}, {"KIT_SHA": "main"}):
+        for change in ({"KIT_REPO": ""}, {"KIT_SHA": ""}, {"KIT_SHA": "main"},
+                       {"KIT_SHA": "a" * 39}, {"KIT_SHA": "a" * 41}):
             with self.subTest(change=change):
                 self.assertNotEqual(self.stage(**change).returncode, 0)
                 self.assertFalse(self.kit.exists())
@@ -75,6 +76,9 @@ class StageKitTest(unittest.TestCase):
         for name in ("reusable-assurance.yml", "reusable-monitor.yml"):
             text = (ROOT / ".github/workflows" / name).read_text()
             self.assertEqual(re.findall(r"(?m)^ +uses: (\S*stage-kit\S*)", text), ["$/.github/actions/stage-kit"])
+            inputs = {line.strip() for line in text.splitlines()}
+            self.assertIn("repository: ${{ job.workflow_repository }}", inputs)
+            self.assertIn("sha: ${{ job.workflow_sha }}", inputs)
 
 
 if __name__ == "__main__":

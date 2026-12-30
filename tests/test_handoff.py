@@ -72,6 +72,8 @@ class HandoffTest(unittest.TestCase):
                                "needs.assurance.outputs.artifact_id != ''"])
 
     def test_each_job_publishes_only_its_checked_id(self):
+        workflow = PRODUCER.read_text(encoding="utf-8")
+        self.assertIn("value: ${{ jobs.scan.outputs.artifact_id }}", workflow)
         for path, source in ((PRODUCER, "steps.upload.outputs.artifact-id"),
                              (CALLER, "needs.assurance.outputs.artifact_id")):
             with self.subTest(file=path.name):

@@ -48,6 +48,8 @@ If you add a separate publisher to the same workflow, make `handoff` its prerequ
 
 With `candidate_on_tag: false`, the checks and scan still run. The ID stays empty and `handoff` is skipped. The local caller also scans successfully if both product variables disappear. Never treat a successful scan alone as permission to publish. Existing callers can copy the `handoff` job from the template.
 
+The upload finishes before the workflow can check its ID. If the ID is missing or invalid, the job fails and withholds the output. The uploaded files may still be downloadable during the seven-day retention period.
+
 ### Differences from v0.2.0 and v0.2.1
 
 | Behavior | `v0.2.0` and `v0.2.1` | `v0.2.2` |
