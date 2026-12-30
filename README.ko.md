@@ -65,6 +65,8 @@ python3 -m releasekit scan
 4. GitHub 저장소 변수 `KIT_PROJECT`를 `project`로 설정합니다. PR에서 검사하고, 검토를 마친 커밋에 제품 버전과 같은 `v*` 태그를 붙이면 후보를 만듭니다. 이 워크플로는 GitHub Release를 자동으로 발행하지 않습니다.
 5. 배포 후 지원 중인 공개 SBOM을 `supported/`에 등록합니다. 매주 재검사하며 미등록 릴리스는 대상에서 빠집니다. 내부 검토 자료는 접근을 제한한 별도 저장소에 보관하세요.
 
+키트 저장소에 `KIT_PROJECT`와 `KIT_SOURCES`가 모두 없으면 `v*` 태그는 키트 버전을 나타냅니다. 이때는 검사와 예제 스캔만 실행합니다. 둘 중 하나를 설정하면 태그와 제품 버전이 정확히 일치하는지 확인한 뒤 후보를 만듭니다.
+
 ## 4. 여러 프로젝트에서 GitHub Actions 공유하기
 
 공통 키트의 검토된 커밋을 GitHub.com에 두고, 각 제품 저장소는 필요한 호출 파일만 사용합니다.
@@ -78,6 +80,8 @@ python3 -m releasekit scan
 2. 단일 프로젝트라면 `project`에 프로젝트 디렉터리를 지정합니다. 여러 저장소를 결합한다면 `sources`에 제품 저장소 안의 `product/sources.json` 같은 경로를 지정합니다. 공통 정책은 그 파일과 같은 디렉터리에 둡니다.
 3. 각 구성요소 저장소에는 `component.json`과 `files/`를 함께 커밋합니다. `python3 -m releasekit export-component runtime --dest out/app-input`으로 예제 형식을 확인할 수 있습니다. 제품 명세는 구성요소별로 출처와 커밋을 고정합니다.
 4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록 `{}`은 경고를 표시합니다. 운영 환경에서는 `python3 -m releasekit monitor --require-enrolled`로 미등록 상태를 실패 처리할 수 있습니다.
+
+선택 입력 `candidate_on_tag`의 기본값은 `true`이며 기존 호출 파일은 그대로 동작합니다. `false`로 지정하면 태그 푸시에서 후보를 만들지 않고 `artifact_id`를 비워 둡니다. PR, 브랜치 푸시, 수동 실행에서는 검사와 스캔만 수행합니다. v0.2.0과 v0.2.1은 이 입력을 지원하지 않으므로 [버전별 안내](docs/github.md#choose-a-caller)를 확인하세요.
 
 ### 제품 저장소의 선택 설정
 

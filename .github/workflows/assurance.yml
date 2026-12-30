@@ -16,3 +16,4 @@ jobs:
     with:
       project: ${{ vars.KIT_PROJECT || 'examples/linear' }}
       sources: ${{ vars.KIT_SOURCES || '' }}
+      candidate_on_tag: ${{ vars.KIT_PROJECT != '' || vars.KIT_SOURCES != '' }}
