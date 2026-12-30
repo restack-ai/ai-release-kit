@@ -1,4 +1,3 @@
-"""Drive the producer against an in-memory registry. No test opens a connection."""
 import hashlib
 import json
 import os
@@ -35,8 +34,6 @@ def snapshot(ref, data, **changes):
 
 
 class Registry:
-    """Hold versions by canonical reference and log what each request would send."""
-
     def __init__(self):
         self.names, self.versions, self.log = {}, {}, []
         self.during_download = lambda: None

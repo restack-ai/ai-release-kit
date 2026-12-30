@@ -62,7 +62,6 @@ def pinned_inputs(config, source_map):
 
 
 def private_pins(command, project, manifest, store):
-    """Return the exact registry pins that a review must retain, by evidence file name."""
     pinned = [c for c in manifest["components"] if pin_id(c)]
     if not pinned or command not in ("check", "scan", "candidate"):
         return {}
@@ -273,7 +272,6 @@ def process(args, project, source_map=None):
 
 
 def declared_components(args):
-    """Validate every selected descriptor without needing the model bytes to be present."""
     if args.sources:
         checksum = digest(args.sources)
         check_plan_pin({"sources_sha256": checksum})

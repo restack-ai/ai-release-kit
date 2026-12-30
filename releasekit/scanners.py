@@ -111,7 +111,6 @@ def review_identity(component):
 
 
 def check_pin(path, component, project, pins):
-    """Return the exact private pin once it matches the component and its weight file."""
     pin, data = read_pin(path, component)
     weights = weight_path(project / "payload" / component["id"], component, pins)
     require(weights.stat().st_size == pin["size"], f"{component['id']}: registry pin has another size")

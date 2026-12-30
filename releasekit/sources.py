@@ -97,7 +97,6 @@ def _committed_descriptor(repo, item):
 
 
 def committed_project(path, repos):
-    """Read the pinned descriptors and product policy without needing any component files."""
     require(repos is not None and repos.is_dir(), "supply --repos or KIT_REPOS with pinned clones")
     policy = path.parent / "policy.json"
     require(policy.is_file() and not policy.is_symlink(), "regular product policy.json required")

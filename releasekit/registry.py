@@ -1,4 +1,3 @@
-"""Pin registry weights for review and restore the pinned bytes later."""
 import json
 import os
 import re
@@ -40,7 +39,6 @@ def _folder(store, name):
 
 
 def _publish(staged, target):
-    """Add a finished file to the store. A file that is already there must hold the same bytes."""
     staged.chmod(0o400)
     try:
         os.link(staged, target)
@@ -63,7 +61,6 @@ def _transfer(snapshot, path, target, token, size, sha256):
 
 
 def pin_model(project, component_id, reference, remote_path, store, *, sha256=None, auth=False):
-    """Store one resolved weight file with a private pin, then propose it in release.json."""
     suffix = weight_format(remote_path)
     require(sha256 is None or re.fullmatch(DIGEST, sha256), "expected a lowercase SHA-256")
     config, payload = project / "release.json", project / "payload"
@@ -130,7 +127,6 @@ def pin_model(project, component_id, reference, remote_path, store, *, sha256=No
 
 
 def fetch_model(component, store, *, auth=False):
-    """Restore pinned weights. Return False without a request when the store already has them."""
     key, name = pin_id(component), component["id"]
     require(key, f"{name}: no registry pin in model.revision")
     pin, _ = read_pin(store / "pins" / (key + ".json"), component)

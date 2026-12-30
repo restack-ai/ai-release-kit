@@ -69,7 +69,6 @@ def expected(manifest, mode):
 
 
 def payload_paths(project, manifest, pins):
-    """Map each payload entry to the local file or stored blob that holds its bytes."""
     paths = {}
     for c in manifest["components"]:
         folder = project / "payload" / c["id"]

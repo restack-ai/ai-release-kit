@@ -1,4 +1,3 @@
-"""Exercise the registry commands with real descriptors, pins and commits. The client is a mock."""
 import io
 import os
 import shutil

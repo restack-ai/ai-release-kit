@@ -1,4 +1,3 @@
-"""Release a registry model from a private store in both layouts. No test contacts a registry."""
 import io
 import json
 import os
@@ -82,7 +81,6 @@ class PinnedReleaseTest(unittest.TestCase):
         self.select()
 
     def select(self, *, local=None, **changes):
-        """Commit the model to a pin in both layouts, with only the given weights beside it."""
         pin = {**PIN, **changes}
         self.record = self.store / "pins" / (sha(encode(pin)) + ".json")
         self.record.write_bytes(encode(pin))
@@ -105,7 +103,8 @@ class PinnedReleaseTest(unittest.TestCase):
         for repo in (self.project.parent, self.model, self.product):
             if repo == self.product:
                 selected = git(self.model, "rev-parse", "HEAD")
-                edit(self.product / "sources.json", lambda plan: plan["sources"][1].update(commit=selected))
+                edit(self.product / "sources.json",
+                     lambda plan, revision=selected: plan["sources"][1].update(commit=revision))
             git(repo, "add", "--all")
             git(repo, "commit", "--quiet", "--allow-empty", "-m", "Select model")
             git(repo, "tag", "--force", TAG)
@@ -234,7 +233,7 @@ class PinnedReleaseTest(unittest.TestCase):
             private = self.work / "out" / layout / "candidate/private"
             records = ["model.pin.json"] + ["source-map.json"] * (layout == "multi")
 
-            def unavailable(*args):
+            def unavailable(*args, private=private, records=records):
                 self.assertCountEqual([path.name for path in private.iterdir()], records)
                 raise FileNotFoundError("syft")
 
@@ -260,7 +259,7 @@ class PinnedReleaseTest(unittest.TestCase):
                                    (link, "model.pin.json changed"), (swap, "pinned weights changed")):
                 out = self.work / change.__name__ / layout / "candidate"
 
-                def scanner(tool, args, dest):
+                def scanner(tool, args, dest, change=change, out=out):
                     if tool == "grype":
                         change(out / "private/model.pin.json")
                     return fake_tools(tool, args, dest)
