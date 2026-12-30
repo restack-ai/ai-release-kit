@@ -219,7 +219,13 @@ class SnapshotTest(unittest.TestCase):
         for purl in ("", "pkg:pypi/kit-linear"):
             self.edit_report(lambda r: r["matches"][0]["artifact"].update(purl=purl))
             self.edit(BLOCKING + ".review.json", lambda rows: rows[0].update(purl=purl))
-            self.assert_only_failure(BLOCKING, "invalid package URL in Grype report", before)
+            self.assert_only_failure(BLOCKING, "invalid finding identity in Grype report", before)
+
+    def test_wildcard_advisory_is_not_a_finding_identity(self):
+        before = self.releases()
+        self.edit_report(lambda r: r["matches"][0]["vulnerability"].update(id="GHSA-*"))
+        self.edit(BLOCKING + ".review.json", lambda rows: rows[0].update(id="GHSA-*"))
+        self.assert_only_failure(BLOCKING, "invalid finding identity in Grype report", before)
 
     def test_outcome_must_match_the_findings(self):
         before = self.releases()

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from .core import DIGEST, SEVERITIES, GateError, exact, label, read, require
 from .scanners import check_sbom_name, findings, validate_report
-from .vex import check_purl, moment, utc
+from .vex import check_key, moment, utc
 
 BLOCKED = "blocking findings"
 # Other recorded failures can quote local paths or scanner arguments.
@@ -57,9 +57,9 @@ def _observe(evidence, name, threshold, failure):
         require(_load(evidence / (name + ".review.json")) == rows, "changed review")
     blocked = any(row["decision"] == "block" for row in rows)
     require(blocked == (failure == BLOCKED), "recorded outcome does not match the findings")
-    with _reason("invalid package URL in Grype report"):
+    with _reason("invalid finding identity in Grype report"):
         for row in rows:
-            check_purl(row["purl"])
+            check_key(row["id"], row["purl"])
     with _reason("malformed Grype report details"):
         scanner = report["descriptor"]
         status = _optional(_optional(scanner, "db", dict), "status", dict)
