@@ -16,7 +16,30 @@ jobs:
   assurance:
     uses: YOUR-ORG/ai-release-kit/.github/workflows/reusable-assurance.yml@REPLACE_WITH_REVIEWED_COMMIT_SHA
     with:
+      candidate_on_tag: true
       project: project
       # For a release assembled from multiple public repositories, replace
       # the project line with the following input.
       # sources: product/sources.json
+
+  handoff:
+    needs: assurance
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.assurance.outputs.artifact_id != ''
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifact_id: ${{ steps.verify.outputs.artifact_id }}
+    steps:
+      - name: Verify the candidate artifact ID before use
+        id: verify
+        env:
+          ARTIFACT_ID: ${{ needs.assurance.outputs.artifact_id }}
+          LC_ALL: C
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'Expected a positive decimal candidate artifact ID.' >&2
+            exit 1
+          }
+          echo "artifact_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+          echo "Verified candidate artifact ID $ARTIFACT_ID"

@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_id: ${{ steps.handoff.outputs.artifact_id }}
     env:
       KIT_CANDIDATE_ON_TAG: ${{ inputs.candidate_on_tag }}
     steps:
@@ -157,3 +157,15 @@ jobs:
             ${{ runner.temp }}/result/candidate/bundle/sbom.cdx.json
           retention-days: 7
           if-no-files-found: error
+      - name: Require a valid artifact ID before the release handoff
+        id: handoff
+        if: steps.gate.outputs.candidate == 'true'
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          LC_ALL: C
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'The candidate upload did not report a positive decimal artifact ID.' >&2
+            exit 1
+          }
+          echo "artifact_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
