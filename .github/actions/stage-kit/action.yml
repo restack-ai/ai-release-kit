@@ -1,0 +1,17 @@
+name: Stage the release kit
+description: Stage the kit from the reusable workflow's commit in the workspace
+inputs:
+  repository:
+    description: Repository of the running workflow, from job.workflow_repository
+    required: true
+  sha:
+    description: Commit of the running workflow, from job.workflow_sha
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        KIT_REPO: ${{ inputs.repository }}
+        KIT_SHA: ${{ inputs.sha }}
+      run: bash "$GITHUB_ACTION_PATH/stage.sh"
