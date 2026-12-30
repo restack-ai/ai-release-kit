@@ -1,4 +1,4 @@
-# Validation for 0.2.2
+# Validation for 0.3.0
 
 Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the output for skipped tests and see [local requirements](../CONTRIBUTING.md#local-checks). The reusable assurance workflow runs this suite from the staged kit on each invocation.
 
@@ -8,10 +8,22 @@ Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the 
 | [Tag routing](../tests/test_gate.py) | Runs the shipped [gate](../tools/gate-release.sh) and CLI against a temporary Git repository with two tags on the same commit. Checks the caller settings, failure path and public upload paths. |
 | [Artifact handoff](../tests/test_handoff.py) | Runs both ID checks. Empty, malformed and non-ASCII IDs must leave the output empty. |
 | [Monitoring](../tests/test_adoption.py) | Counts successful rechecks. An empty index or a failing scan cannot produce a successful count. |
+| [Private provenance](../tests/test_provenance.py) | Compares the signed claims with the tagged product checkout and checks each private input before signing. Exercises both product layouts. |
+| [Cosign](../tests/test_cosign.py) | Checks the bundle format, key handling and subject. The live tests exercise real signatures with temporary keys and a 129 MiB input. |
+| [GitHub attestations](../tests/test_attested.py) | Checks the signing job's input validation and permissions, plus the binding between the uploaded files and receipt. |
 
 The offline suite uses scanner fixtures. It checks selected workflow settings as text. Use the [hosted trial](#first-github-hosted-trial) to verify GitHub expression evaluation, private kit sharing and the artifact ID returned by the service. Use a separate test repository and keep trial SBOMs out of your production support index.
 
-`actionlint` 1.7.12 flags the [`$/` action syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) and the [job workflow identity fields](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). In both reusable workflows, check that the hosted log records the expected kit repository and full commit SHA.
+`actionlint` 1.7.12 flags the [`$/` action syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) and the [job workflow identity fields](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). In the assurance and monitoring jobs, check that the hosted log records the expected kit repository and full commit SHA.
+
+## Signing checks
+
+1. Run the [live signing tests](../CONTRIBUTING.md#local-checks) with Cosign v3.1.7. The kit's read-only `cosign-tests` job rejects a skipped or empty signing suite. Product workflows run the default offline suite.
+2. Follow the [three-repository rehearsal](provenance.md#rehearse-signing-with-three-repositories) with real scanners. Verify again with a different public key, repository or builder. Each change must fail.
+3. For a private GitHub trial, configure [encrypted evidence](github.md#evidence-and-approval) and push a matching test tag through the standard caller. Compare the downloaded ZIP with the receipt and compare the recorded kit SHA, run ID and attempt with the workflow run. Sign on a separate machine, then verify without the private directory.
+4. For native signing, check the [plan and public log](github.md#check-the-plan-and-what-becomes-public) first. On a supported repository, verify a matching candidate with the [GitHub CLI](github.md#verify-the-signed-zip) and require both IDs. A scan-only run must return neither ID. A failed signing job must block publication even if an artifact is downloadable.
+
+The local tests cannot establish GitHub's OIDC identity or issuance of a GitHub attestation. Record those results separately from local signatures and workflow simulations.
 
 ## Historical results for 0.2.1
 

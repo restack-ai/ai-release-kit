@@ -6,11 +6,13 @@ A starter repository for teams shipping AI software. Build one CycloneDX 1.6 bil
 
 The included example is a Python predictor with a local library and a two-parameter model. It runs offline. The live path adds Syft for package discovery and Grype for vulnerability checks. The CLI uses the Python standard library. No commercial account, cloud platform or organizational directory is required.
 
-## What changed in 0.2.2
+## What changed in 0.3.0
 
-- [Share a private kit](docs/github.md#share-a-private-kit) with trusted private callers in the same GitHub.com organization. Pin the reviewed workflow and its kit files with one commit SHA.
-- Kit tags scan the example. Product tags can build a candidate. Set `candidate_on_tag: false` for scan-only runs. The [caller template](templates/caller.yml) checks the artifact ID before a downstream job can use it.
-- [Check the monitored count](docs/github.md#check-the-monitored-count) against the releases you support. The count appears after all enrolled SBOMs pass.
+- [Sign a candidate offline](#sign-a-candidate) with your own key. `attest` writes SLSA provenance to a file beside the ZIP, and `verify-attestation` checks it against your reviewed checkout.
+- On supported GitHub plans, an opt-in workflow can [sign with GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) instead. In a public repository, each signature leaves a permanent public record.
+- Signing is optional. The standard caller still builds unsigned candidates.
+
+Version 0.2.2 added [private kit sharing](docs/github.md#share-a-private-kit) within a GitHub.com organization, scan-only tags with `candidate_on_tag: false`, artifact ID checks in the [caller template](templates/caller.yml) and the [monitored count](docs/github.md#check-the-monitored-count).
 
 **Rescan mixed-language releases made before 0.2.1.** A local Syft setting could limit discovery to one ecosystem. Run `scan` against the original payload and reconcile the packages. Rescanning an old SBOM alone cannot recover missing entries. Run `python3 tools/check_scanner_coverage.py` with the pinned Syft to test Python and npm detection together.
 
@@ -37,6 +39,15 @@ python3 -m unittest discover -s tests -v
 ```
 
 Expect `score=8.000`. The ZIP contains the same payload, `sbom.cdx.json` and `SHA256SUMS`. Inspect the standalone SBOM and external ZIP checksum in `out/demo/bundle/`. Use `-B` when running Python from a staged directory to prevent cache files from entering the payload. Each run preserves earlier output. To repeat a build, choose a fresh directory with `python3 -m releasekit --out out/second demo`.
+
+The suite skips the live signing tests by default. To include them, put a verified Cosign v3.1.7 on `PATH` and set `KIT_TEST_COSIGN=1`. The installer needs Linux x86_64 and network access. The signing tests run offline with disposable keys.
+
+```bash
+mkdir -p out
+bash tools/install-cosign.sh "$PWD/out/cosign"
+export PATH="$PWD/out/cosign:$PATH"
+KIT_TEST_COSIGN=1 python3 -m unittest discover -s tests -v
+```
 
 **Demo output is unscanned.** The filename and the SBOM identify it as a demo. A candidate requires live scans, a clean Git checkout and an exact version tag. Publication remains a separate maintainer decision. The caller template's `handoff` job checks the candidate artifact ID and deploys nothing. See [how to connect a publisher](docs/github.md#hand-off-a-candidate).
 
@@ -77,7 +88,7 @@ The diagram includes human decisions. Automation checks file integrity, declared
 2. Start with one independently delivered application or library. Give a separately versioned model its own component. Map the files you actually distribute. See [the profile and limits](docs/profile.md).
 3. Run `inventory` on each built software component. Review the proposed packages, update `release.json`, then run `lock` and review the file diff. Set your license list, vulnerability threshold and review process.
 4. Run `scan` locally and on pull requests. Configure private reporting, protected tags and reviewers before opening the repository. Use the [GitHub checklist](docs/github.md).
-5. Tag the reviewed commit. Verify the candidate, obtain approval, then publish through your chosen channel. Add each supported public SBOM to the [monitoring index](supported/README.md), then [check the monitored count](docs/github.md#check-the-monitored-count).
+5. Tag the reviewed commit. Verify the candidate and [sign it](#sign-a-candidate) if your users need provenance. Obtain approval, then publish through your chosen channel. Add each supported public SBOM to the [monitoring index](supported/README.md), then [check the monitored count](docs/github.md#check-the-monitored-count).
 
 In this repository, `v*` tags mark kit versions until you set the GitHub variable `KIT_PROJECT` or `KIT_SOURCES`. Those tag runs check the kit and scan the bundled example, with no product candidate or upload. Setting either variable enables candidates and requires each `v*` tag to match the product version exactly. See [caller settings](docs/github.md#choose-a-caller) for the reusable workflow's `candidate_on_tag` input.
 
@@ -92,11 +103,47 @@ In this repository, `v*` tags mark kit versions until you set the GitHub variabl
 | Check current software | `scan` | Live component reports under `out/scan/private/` |
 | Prepare a tagged release | `candidate` | Verified bundle plus separate local review evidence |
 | Compare a candidate | `verify path/to/archive.zip` | Checks against trusted project files and regenerated SBOM |
+| Sign a candidate offline | `attest path/to/archive.zip` with [signing options](#sign-a-candidate) | New `archive.zip.sigstore.json` beside the ZIP |
+| Check signed provenance | `verify-attestation path/to/archive.zip` with [trusted values](#sign-a-candidate) | Signature and claims checked against the tagged checkout |
 | Follow supported releases | `monitor --require-enrolled` | Rechecks enrolled SBOMs with Grype and fails on an empty index |
+
+## Sign a candidate
+
+Candidates are unsigned by default. Sign them if your users need to check who signed a release and which source commits it names. Choose by where the signing identity comes from and what may become public.
+
+| | Private provenance | GitHub attestations |
+| --- | --- | --- |
+| Signing identity | Your own key, kept offline | The GitHub Actions workflow. You store no key. |
+| Availability | Local and GitHub-built candidates | Public repositories on current GitHub plans. Private and internal repositories need GitHub Enterprise Cloud. |
+| Public record | None. The kit never uploads the signature file. | **Permanent public log entry for a public repository.** Private repositories use GitHub's own service without a public log. |
+| Verify with | `verify-attestation`, offline | `gh attestation verify`, with network access |
+| Setup | [Private provenance](docs/provenance.md) | [Attested caller](docs/github.md#sign-candidates-with-github-attestations) |
+
+For private provenance, use Cosign v3.1.7 and a clean product checkout at the exact version tag. Keep the private key outside the repository, CI and the evidence directory. [Enter and export `COSIGN_PASSWORD` at a silent prompt](docs/provenance.md#3-create-a-test-key) for `attest` only. The commands read the project from `KIT_PROJECT`. For a multi-repository release, put `--sources` and `--repos` before the command name.
+
+```bash
+ZIP=out/candidate/bundle/YOUR-RELEASE-NAME-v1.0.0-candidate.zip
+
+python3 -m releasekit attest "$ZIP" \
+  --repository YOUR-ORG/YOUR-PRODUCT --builder local \
+  --key /secure/signing.key --public-key /trusted/signing.pub \
+  --evidence out/candidate/private
+unset COSIGN_PASSWORD
+
+python3 -m releasekit verify-attestation "$ZIP" \
+  --repository YOUR-ORG/YOUR-PRODUCT --builder local \
+  --public-key /trusted/signing.pub
+```
+
+Candidates must be built, signed and verified with the same kit version. For a GitHub-built candidate, replace `local` with the reviewed `OWNER/KIT@COMMIT` and use the full 40-character commit. Signing also needs the candidate's private evidence, so [retain an encrypted copy](docs/github.md#evidence-and-approval) and decrypt it on the signing machine.
+
+Use the same kit version and Cosign v3.1.7 to verify the ZIP and its signature file against the tagged checkout. A multi-repository verifier also needs the pinned component clones. Fetch them before going offline. You can verify without private evidence. Get the public key through a trusted channel, separate from the download. Take the repository, tag and builder from your release review.
+
+**Publication still requires approval.** A signature shows that the key holder or GitHub workflow signed these claims about this ZIP. A maintainer must still review the scan findings, model and data rights, and approve publication. The kit claims no SLSA level. See [the signing trust limits](SECURITY.md#signing-trust).
 
 ## What is covered
 
-This starter targets file-based releases. A Docker archive can represent one image. For a hosted platform, keep a deployment ledger that joins immutable images, serving configurations and model revisions. [The operating guide](docs/operations.md) explains that workflow. The kit does not query production, sign releases, evaluate model safety or enforce a human's identity. It cannot prove the absence of undiscovered dependencies or vulnerabilities.
+This starter targets file-based releases. A Docker archive can represent one image. For a hosted platform, keep a deployment ledger that joins immutable images, serving configurations and model revisions. [The operating guide](docs/operations.md) explains that workflow. The kit does not query production, publish releases, evaluate model safety or enforce a human's identity. It cannot prove the absence of undiscovered dependencies or vulnerabilities.
 
 Software inventory and model provenance serve different purposes. The example uses CycloneDX model components and custom properties, with a model card as supporting evidence. It does not claim a full training lineage or automatic compliance with any regulation.
 

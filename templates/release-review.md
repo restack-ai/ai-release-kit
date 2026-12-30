@@ -9,6 +9,10 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 | Tag, immutable commit and reviewed PR | |
 | Build job, platform and contributing source revisions | |
 | Artifact, SBOM and policy SHA-256 values | |
+| Signed with private provenance, GitHub attestation or neither | |
+| Expected product repository and builder, with full kit commit for GitHub builds | |
+| Kit version used to build, sign and verify | |
+| Public key SHA-256 and trusted source, or GitHub attestation ID | |
 | Evidence location and retention decision | |
 | Prior version and rollback procedure | |
 | Support through and security contact | |
@@ -25,7 +29,9 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 - [ ] Native scan completeness, tool versions and vulnerability database age were checked.
 - [ ] Notices, source obligations, model terms and data rights are satisfied.
 - [ ] The exact model and application were evaluated together. Sensitive content was removed from public files.
-- [ ] The tagged commit, package contents, public SBOM, checksum and any signature agree.
+- [ ] The tagged commit, package contents, public SBOM and checksum agree.
+- [ ] If signed, `verify-attestation` or `gh attestation verify` passed for this exact ZIP with the expected values above. The public key did not come from the download.
+- [ ] Any signature file or permanent public log entry was approved for disclosure. The signature was not treated as release approval.
 - [ ] Open risks have an authorized decision, expiry and remediation owner.
 - [ ] Rollback and alert routing have been tested. Supported versions will be monitored.
 
