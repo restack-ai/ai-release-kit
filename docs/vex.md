@@ -73,7 +73,7 @@ The kit gives the first draft a document `@id` and version 1. Each later draft k
 
 ## Choose a status
 
-Every statement needs `status_notes` of 1 to 500 characters. Write the reason or a reference to your review record.
+Every statement needs `status_notes` of 1 to 500 characters. Write the reason or a reference to your review record. Keep notes, actions and impact statements on one line. Use printable characters and ordinary spaces. Tabs, line breaks and nonbreaking spaces invalidate the entire document.
 
 | `status` | Extra fields |
 | --- | --- |
@@ -109,7 +109,7 @@ Use the generated draft. The kit checks the `@context` (`https://openvex.dev/ns/
 
 The exact SBOM digest, advisory ID and versioned package URL select the finding. The statement `@id` identifies the observations for that selection. The [implementation](../releasekit/vex.py) hashes the three identifiers plus the sorted, distinct pairs of severity and suggested fix versions. Reordered or repeated hits do not invalidate a review. Changing a severity or the set of fix versions does. The kit checks expiry from the **statement** timestamp, even if the document was edited more recently.
 
-The observation ID does not authenticate the author's decision. Preserve signed or otherwise approved records according to your review process.
+The observation ID does not authenticate the author's decision. Archive the original approved file. If you use a detached signature or digest, verify it against the original bytes. The kit reformats JSON when writing its review copy.
 
 ## Resolve problems
 

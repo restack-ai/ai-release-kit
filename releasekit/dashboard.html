@@ -443,7 +443,7 @@ function showGaps() {
   if (unchecked.length) gaps.push(el("li", null,
     el("span", { class: "alarm" }, "Not checked"),
     el("strong", null, plural(unchecked.length, "release")),
-    el("p", { class: "muted" }, "Fix these scan errors before using a new draft. The draft omits unchecked releases."),
+    el("p", { class: "muted" }, "Vulnerabilities are unknown for these releases. Fix the scan errors first. Any new draft omits unchecked releases."),
     facts(unchecked.map(release => [releaseName(release), release.error]))));
   const stale = countBy(findings, "status", "stale");
   if (stale) gaps.push(el("li", null,
