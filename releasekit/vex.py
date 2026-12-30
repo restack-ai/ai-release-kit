@@ -96,9 +96,12 @@ def check_statement(item, issued):
 
 def load(path, as_of):
     try:
-        require(path.is_file() and not path.is_symlink(), "not a regular file")
+        if path.is_symlink() or not path.is_file():
+            raise OSError
         doc = read(path)
-    except (OSError, ValueError, RecursionError):
+    except OSError:
+        raise GateError("file is missing, unreadable or not a regular file") from None
+    except (ValueError, RecursionError):
         raise GateError("expected a regular UTF-8 JSON file without duplicate keys") from None
     exact(doc, "@context @id author timestamp version statements", "document")
     require(doc["@context"] == CONTEXT, "invalid @context")

@@ -468,4 +468,5 @@ if __name__ == "__main__":
         cli()
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, BadZipFile, zlib.error,
             subprocess.SubprocessError) as err:
+        sys.stdout.flush()
         sys.exit(f"STOP: {err}")

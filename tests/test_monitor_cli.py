@@ -108,9 +108,9 @@ class MonitorCliTest(unittest.TestCase):
         done = self.monitor(code=1)
         failed = "scan failed, see the private summary.json"
         self.assertEqual(done.stdout.splitlines()[:7], [
-            "blocking.cdx.json: blocking findings", "clean.cdx.json: reviewed 0 findings",
+            "blocking.cdx.json: blocking findings", "clean.cdx.json: 0 Grype matches",
             f"crashed.cdx.json: {failed}", "drifted.cdx.json: support digest mismatch",
-            "low.cdx.json: reviewed 1 findings", f"nested.cdx.json: {failed}", f"text.cdx.json: {failed}"])
+            "low.cdx.json: 1 Grype match", f"nested.cdx.json: {failed}", f"text.cdx.json: {failed}"])
         self.assertIn("1 blocking, 4 incomplete, 1 below the threshold, 1 without findings", done.stdout)
         self.assertIn(CANNOT_APPROVE, done.stdout)
         self.assertIn("The draft omits unchecked releases", done.stdout)
@@ -255,6 +255,21 @@ class MonitorCliTest(unittest.TestCase):
                     self.assertNotIn("Supported releases scanned", done.stdout)
                     self.assertEqual(self.written(self.caller / out / command),
                                      {"report.json", "dashboard.html"} | extra)
+
+    def test_missing_review_keeps_the_scan_and_explains_the_failure_last(self):
+        self.enroll({"low": scan(match("Low"))})
+        done = subprocess.run(
+            [sys.executable, "-P", "-B", "-m", "releasekit", "--project", "project",
+             "monitor", "--vex", "PRIVATE-missing.json"],
+            cwd=self.caller, env=self.env | {"PYTHONUNBUFFERED": ""}, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+        self.assertEqual(done.returncode, 1)
+        self.assertNotIn("PRIVATE", done.stdout)
+        self.assertEqual(done.stdout.splitlines()[-1],
+                         "STOP: VEX file rejected: file is missing, unreadable or not a regular file")
+        evidence = self.caller / "out/monitor"
+        self.assertEqual(self.written(evidence), {"report.json", "dashboard.html"})
+        self.kit("--out", "retry", "dashboard", evidence)
 
     def test_review_notes_remain_readable_in_the_next_draft(self):
         evidence = self.archive({"low": scan(match("Low"), match("Low", "TEST-2"))})

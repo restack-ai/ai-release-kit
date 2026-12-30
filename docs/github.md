@@ -243,7 +243,7 @@ A successful job alone does not show that a release was scanned. An empty index 
 2. Open the **Recheck public SBOMs enrolled in the caller** step in the run log. Find `Supported releases scanned: N`.
 3. Confirm that `N` equals the number of entries. Compare the file names in the log with your support records, because the kit cannot detect a release that nobody enrolled.
 
-The count appears only when every enrolled release passes. With a VEX file, every statement must also be current and match a finding. Otherwise the job fails without a count. Read the per-file lines and the final `STOP` line in the log, then the `failures` field in `summary.json`. By default an empty index prints a warning and no count. It fails with `require_enrolled` or a VEX file.
+The count appears only when every enrolled release passes. With a VEX file, every statement must also be current and match a finding. Otherwise the job fails without a count. Read the per-file lines and the `STOP` message in the log. If you retained evidence, check `failures` in `summary.json` and the release's `error` in `report.json`. By default an empty index prints a warning and no count. It fails with `require_enrolled` or a VEX file.
 
 ### Supply a reviewed VEX file
 

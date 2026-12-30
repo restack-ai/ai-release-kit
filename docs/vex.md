@@ -124,7 +124,7 @@ The observation ID does not authenticate the author's decision. Archive the orig
 | Stale | The review is 90 days old, or the finding's severity or suggested fix versions changed. | Review the statement again in the new draft. |
 | Unmatched | No finding in a complete scan has the same SBOM, advisory and package. | Check for an incomplete or unenrolled release first. If the finding is gone, use the next draft or delete the statement and increase `version`. If no statements remain, archive the file and run without `--vex`. |
 | Rejected | The file is invalid. No review was applied and no draft was written. | Correct the field named in the error. |
-| Incomplete | The release has no usable scan evidence. Its findings are unknown. | Read the private `summary.json`, fix the cause and run `monitor` again. |
+| Incomplete | The release has no usable scan evidence. Its findings are unknown. | Check the release's `error` in `report.json` and any scan failure in `summary.json`. Fix the cause and run `monitor` again. |
 
 Both commands exit with 0 on success, 1 when they stop with a reason and 2 for invalid command-line arguments.
 

@@ -255,7 +255,7 @@ def monitor(folder, evidence, threshold, on_complete=None):
     for name, expected in sorted(index.items()):
         try:
             rows = rescan(folder / name, expected, evidence, threshold)
-            print(f"{name}: reviewed {len(rows)} findings")
+            print(f"{name}: {len(rows)} Grype {'match' if len(rows) == 1 else 'matches'}")
         except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError,
                 subprocess.SubprocessError) as err:
             reason = failures[name] = str(err)
