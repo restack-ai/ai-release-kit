@@ -60,9 +60,13 @@ class HandoffTest(unittest.TestCase):
                     self.assertEqual(output, "", "rejected ID still wrote an output")
 
     def test_each_job_publishes_only_its_checked_id(self):
-        for path in (PRODUCER, CALLER):
+        for path, source in ((PRODUCER, "steps.upload.outputs.artifact-id"),
+                             (CALLER, "needs.assurance.outputs.artifact_id")):
             with self.subTest(file=path.name):
-                step_id = re.search(r"(?m)^ *id: (\S+)", self.step(path))
+                step = self.step(path)
+                self.assertIn("ARTIFACT_ID: ${{ " + source + " }}", step)
+                self.assertRegex(step, r"(?m)^ +LC_ALL: C$")
+                step_id = re.search(r"(?m)^ *id: (\S+)", step)
                 self.assertIsNotNone(step_id, "the checking step needs an id to publish its output")
                 published = re.findall(r"(?m)^ +artifact_id: \$\{\{ *(steps\..+?) *\}\}",
                                        path.read_text(encoding="utf-8"))

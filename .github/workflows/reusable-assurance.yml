@@ -107,24 +107,7 @@ jobs:
         id: gate
         working-directory: subject
         env: *settings
-        run: |
-          export KIT_SYFT="$RUNNER_TEMP/scanners/syft" KIT_GRYPE="$RUNNER_TEMP/scanners/grype"
-          candidate=false
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
-            if [[ "$KIT_CANDIDATE_ON_TAG" == true ]]; then
-              candidate=true
-            else
-              echo '::notice::Product candidates are disabled for this v* tag. Only the checks and scan run.'
-            fi
-          fi
-          # Written first so a failed candidate still seals its partial evidence.
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-          if [[ "$candidate" == true ]]; then
-            python -P -m releasekit --out "$RUNNER_TEMP/result" candidate
-            python -P -m releasekit verify "$RUNNER_TEMP/result/candidate/bundle/"*.zip
-          else
-            python -P -m releasekit --out "$RUNNER_TEMP/result" scan
-          fi
+        run: bash "$GITHUB_WORKSPACE/kit/tools/gate-release.sh"
       - name: Encrypt private tag evidence for the review team
         id: seal
         if: ${{ !cancelled() && steps.gate.outputs.candidate == 'true' }}
