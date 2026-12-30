@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import socketserver
@@ -15,6 +16,8 @@ from unittest.mock import patch
 from releasekit import registry_http
 from releasekit.core import GateError
 from releasekit.registry_http import download, metadata
+from releasekit.registry import fetch_model, pin_model
+from test_release import EXAMPLE
 
 PRIVATE = "s3cr3t"
 QUERY = "?sig=" + PRIVATE
@@ -119,6 +122,51 @@ class RegistryHttpTest(unittest.TestCase):
                 self.assertEqual(self.get(answer, **expected), (len(BODY), SHA256))
                 self.assertEqual(self.target.read_bytes(), BODY)
                 self.target.unlink()
+
+    def test_unknown_size_uses_a_listing_only_when_needed(self):
+        calls = []
+
+        def listed_size():
+            calls.append("listed")
+            return len(BODY)
+
+        for response, options in ((reply(), {}), (chunked(BODY), {"size": len(BODY)}),
+                                  (chunked(BODY), {})):
+            self.assertEqual(self.get(response, lookup_size=listed_size, **options), (len(BODY), SHA256))
+            self.target.unlink()
+        self.assertEqual(calls, ["listed"])
+        for bad in (None, False, 0, -1, "18", len(BODY) - 1, len(BODY) + 1):
+            with self.subTest(bad=bad):
+                self.refused(self.get, chunked(BODY), lookup_size=lambda value=bad: value)
+        self.refused(self.get, chunked(BODY, end=b""), lookup_size=listed_size)
+
+    def test_pin_and_restore_a_chunked_mlflow_artifact(self):
+        project = self.root / "project"
+        store = self.root / "store"
+        shutil.copytree(EXAMPLE, project)
+        body = (project / "payload/model/weights.json").read_bytes()
+        uri = "mlflow-artifacts:/test/weights"
+        version = {"name": "sample", "version": "1", "creation_timestamp": 101,
+                   "status": "READY", "source": uri}
+        listing = "/api/2.0/mlflow-artifacts/artifacts"
+        file = {"path": "weights.json", "file_size": len(body), "is_dir": False}
+        for path, data in (
+            ("/api/2.0/mlflow/model-versions/get", {"model_version": version}),
+            ("/api/2.0/mlflow/model-versions/get-download-uri", {"artifact_uri": uri}),
+            (listing, {"files": [file]}),
+        ):
+            self.answers[path] = reply(json.dumps(data).encode(), JSON)
+        self.answers[listing + "/test/weights/weights.json"] = chunked(body)
+        with patch.dict(os.environ, {"MLFLOW_TRACKING_URI": self.base}):
+            pin, _ = pin_model(project, "model", "models:/sample/1", "weights.json", store)
+            self.assertEqual(pin["size"], len(body))
+            blob = store / "blobs" / pin["sha256"]
+            blob.unlink()
+            component = json.loads((project / "release.json").read_bytes())["components"][1]
+            self.assertTrue(fetch_model(component, store))
+            self.assertEqual(blob.read_bytes(), body)
+        self.assertEqual([p for _, p, _ in self.seen if p.startswith(listing + "?")],
+                         [listing + "?path=test%2Fweights"])
 
     def test_server_that_keeps_the_connection_open(self):
         release = threading.Event()

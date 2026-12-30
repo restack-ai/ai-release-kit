@@ -1,7 +1,7 @@
 import os
 import re
 from typing import NamedTuple
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 from .core import DIGEST, TOKEN, GateError, encode, label, require, sha
 from .pins import HUB_REPO, MLFLOW_NAME, VERSION
@@ -80,10 +80,29 @@ def _huggingface(name, revision, paths, token):
     return Snapshot(f"hf://{name}@{commit}", sha(encode(origin)), _license(claim), files)
 
 
-def _mlflow(name, version, alias, paths, token):
+def _tracking():
     tracking = os.getenv("MLFLOW_TRACKING_URI", "").removesuffix("/").lower()
     require(re.fullmatch(TRACKING, tracking), "set MLFLOW_TRACKING_URI to https://HOST[:PORT] or "
             "http://127.0.0.1:PORT, without credentials or a path")
+    return tracking
+
+
+def mlflow_file_size(url, token):
+    # MLflow 3.0 streams artifacts without Content-Length but lists their sizes.
+    base = _tracking() + "/api/2.0/mlflow-artifacts/artifacts"
+    require(url.startswith(base + "/"), "unexpected MLflow artifact origin")
+    directory, name = unquote(url[len(base) + 1:]).rsplit("/", 1)
+    listing = metadata(base + "?" + urlencode({"path": directory}), token)
+    rows = [r for r in _field(listing, "files", list) if _field(r, "path", str) == name]
+    require(len(rows) == 1 and rows[0].get("is_dir", False) is False,
+            "expected exactly one matching MLflow artifact")
+    size = _field(rows[0], "file_size", int)
+    require(size > 0, "empty MLflow artifact")
+    return size
+
+
+def _mlflow(name, version, alias, paths, token):
+    tracking = _tracking()
 
     def call(method, **query):
         return metadata(f"{tracking}/api/2.0/mlflow/{method}?{urlencode(query)}", token)

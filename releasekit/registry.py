@@ -11,7 +11,7 @@ from .core import (DIGEST, digest, encode, files_under, read, require, segment, 
                    validate_manifest)
 from .pins import (PREFIX, blob_path, check_claim, inventory_at, pin_id, read_pin, validate_pin,
                    weight_format)
-from .registries import resolve
+from .registries import mlflow_file_size, resolve
 from .registry_http import download
 
 
@@ -52,7 +52,8 @@ def _publish(staged, target):
 def _transfer(snapshot, path, target, token, size, sha256):
     remote, hub = snapshot.files[path], snapshot.ref.startswith("hf://")
     result = download(remote.url, target, token=token, hub=hub, size=size, sha256=sha256,
-                      blob=remote.blob)
+                      blob=remote.blob,
+                      lookup_size=None if hub else lambda: mlflow_file_size(remote.url, token))
     require(size in (None, result[0]) and sha256 in (None, result[1]),
             "registry bytes differ from the expected size or SHA-256")
     # A deleted and recreated MLflow version can reuse its number. A Hub commit cannot change.

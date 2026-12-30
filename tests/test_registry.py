@@ -54,7 +54,8 @@ class Registry:
         found = self.versions[self.names.get(ref, ref)][0]
         return found._replace(files={path: found.files[path] for path in paths})
 
-    def download(self, url, target, *, token=None, hub=False, size=None, sha256=None, blob=None):
+    def download(self, url, target, *, token=None, hub=False, size=None, sha256=None, blob=None,
+                 lookup_size=None):
         self.log.append(("download", token, hub, blob))
         data = next(data for found, data in self.versions.values() if found.files[FILE].url == url)
         with target.open("xb") as out:
@@ -334,7 +335,7 @@ class RegistryTest(unittest.TestCase):
             with self.subTest(name=name):
                 path, manifest = self.project / name, self.config.read_bytes()
                 edited = path.read_bytes() + b"\n"
-                self.registry.during_download = lambda: path.write_bytes(edited)
+                self.registry.during_download = lambda p=path, b=edited: p.write_bytes(b)
                 with self.assertRaisesRegex(GateError, "run pin-model again"):
                     self.pin()
                 self.assertEqual(path.read_bytes(), edited)

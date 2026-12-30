@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from releasekit.core import GateError
-from releasekit.registries import RemoteFile, resolve
+from releasekit.registries import RemoteFile, mlflow_file_size, resolve
 
 HEAD, OLD = "a1" * 20, "b2" * 20
 BLOB, LFS_SHA = "64bcc167c3792b6edbfe08deee5d3456a5a540f0", "df" * 32
@@ -140,6 +140,24 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(found.files[WEIGHTS].url, f"{SERVER}/api/2.0/mlflow-artifacts/artifacts/"
                          f"1/models/{MODEL_ID}/artifacts/{WEIGHTS}")
         self.assertFalse([url for url, _ in self.calls if "runs/get" in url])
+
+    def test_mlflow_proxy_lists_the_exact_file_in_its_directory(self):
+        root = SERVER + "/api/2.0/mlflow-artifacts/artifacts"
+        url = root + "/1/artifacts/a%2Bb%20c/onnx/model.onnx"
+        query = root + "?path=1%2Fartifacts%2Fa%2Bb+c%2Fonnx"
+        row = {"path": "model.onnx", "file_size": 33, "is_dir": False}
+        self.replies[query] = {"files": [{"path": "notes", "is_dir": True}, row]}
+        self.assertEqual(mlflow_file_size(url, "explicit"), 33)
+        self.assertEqual(self.calls, [(query, "explicit")])
+        for rows in ([], [row, row], [row | {"is_dir": True}], [row | {"path": "other.onnx"}],
+                     [row | {"file_size": False}], [row | {"file_size": 0}], [{"path": "model.onnx"}]):
+            self.replies[query] = {"files": rows}
+            with self.subTest(rows=rows), self.assertRaises(GateError):
+                mlflow_file_size(url, None)
+        self.calls.clear()
+        with self.assertRaises(GateError):
+            mlflow_file_size(url.replace(SERVER, "https://other.test"), "explicit")
+        self.assertEqual(self.calls, [])
 
     def test_mlflow_source_without_an_id_is_not_exposed(self):
         found = self.mlflow(source="mlflow-artifacts:/team a/model+1/", run_id=None)

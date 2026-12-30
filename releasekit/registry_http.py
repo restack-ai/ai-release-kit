@@ -109,7 +109,8 @@ def metadata(url, token=None):
     return value
 
 
-def download(url, target, *, token=None, hub=False, size=None, sha256=None, blob=None):
+def download(url, target, *, token=None, hub=False, size=None, sha256=None, blob=None,
+             lookup_size=None):
     require(size is None or type(size) is int and size > 0, "invalid expected size")
     for value, pattern in ((sha256, DIGEST), (blob, COMMIT)):
         require(value is None or isinstance(value, str) and re.fullmatch(pattern, value),
@@ -117,8 +118,10 @@ def download(url, target, *, token=None, hub=False, size=None, sha256=None, blob
     output = target.open("xb")
     try:
         with output, _get(url, token, hub) as (response, declared):
-            expected = size or declared
-            require(expected and declared in (None, expected),
+            expected = size if size is not None else declared
+            if expected is None and lookup_size is not None:
+                expected = lookup_size()
+            require(type(expected) is int and expected > 0 and declared in (None, expected),
                     "registry size is missing, empty or inconsistent")
             content = hashlib.sha256()
             git = blob and hashlib.sha1(b"blob %d\0" % expected, usedforsecurity=False)
