@@ -1,5 +1,6 @@
 """Explicit live scanner adapters. The offline demo never calls these functions."""
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -29,6 +30,11 @@ def run_json(tool, args, dest):
         env[prefix + "_CONFIG"] = str(config.resolve())
         subprocess.run([binary, *args], cwd=cwd, stdout=out, check=True, timeout=1200, env=env)
     report = read(dest)
+    validate_report(tool, args, report)
+    return report
+
+
+def validate_report(tool, args, report):
     require(report["descriptor"]["name"] == tool, f"unexpected {tool} report")
     label(report["descriptor"]["version"], f"{tool} version")
     settings = report["descriptor"].get("configuration", {})
@@ -49,7 +55,6 @@ def run_json(tool, args, dest):
         # These options can remove coverage before the match list is emitted.
         filters = ("only-fixed", "only-notfixed", "ignore-wontfix", "ignore-states")
         require(not any(settings.get(key) for key in filters), "review Grype fix-state filters")
-    return report
 
 
 def inventory(report):
@@ -99,6 +104,11 @@ def findings(report, threshold, exceptions=()):
                        "decision": "excepted" if blocked and ex else "block" if blocked else "review",
                        "exception": ex["record"] if blocked and ex else None})
     return result
+
+
+def check_sbom_name(name):
+    require(isinstance(name, str) and name.isprintable() and
+            re.fullmatch(r"[^\s/\\:][^/\\:]*\.cdx\.json", name), "invalid SBOM filename")
 
 
 def scan_sbom(sbom, dest):
