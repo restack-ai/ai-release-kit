@@ -22,7 +22,6 @@ CLAIMS = {"repository": ("GITHUB_REPOSITORY", REPOSITORY),
 
 
 class Release(NamedTuple):
-    """Facts from a trusted checkout and its verified archive. No private record is needed."""
     archive: str
     zip_sha256: str
     version: str
@@ -32,8 +31,7 @@ class Release(NamedTuple):
     source_map: dict | None
 
 
-class Builder(NamedTuple):
-    """The kit repository and commit that ran on GitHub. A local build has None instead."""
+class GitHubBuilder(NamedTuple):
     repository: str
     commit: str
 
@@ -50,11 +48,10 @@ def parse_builder(value):
     repository, _, commit = value.partition("@")
     require(re.fullmatch(COMMIT, commit),
             "name the builder as local or OWNER/KIT@ followed by a full lowercase commit SHA")
-    return Builder(repository_slug(repository), commit)
+    return GitHubBuilder(repository_slug(repository), commit)
 
 
-def environment():
-    """Describe this build. A missing or malformed GitHub claim stays visible as null."""
+def build_facts():
     claims = {key: os.getenv(name) for key, (name, _) in CLAIMS.items()}
     github = None
     if os.getenv("GITHUB_ACTIONS") == "true" or any(claims.values()):
@@ -64,8 +61,7 @@ def environment():
             "python": platform.python_version(), "github": github}
 
 
-def bindings(release, private):
-    """List the values that a receipt must repeat for this release and its private records."""
+def receipt_bindings(release, private):
     result = {"commit": release.commit, "version": release.version,
               "release_sha256": release.release_sha256, "policy_sha256": release.policy_sha256,
               "reviews_sha256": digest(private / "reviews.json"),
@@ -77,8 +73,8 @@ def bindings(release, private):
 
 
 def make_receipt(release, private, pinned):
-    build = environment()
-    receipt = {**bindings(release, private), "builder": build,
+    build = build_facts()
+    receipt = {**receipt_bindings(release, private), "builder": build,
                "created_utc": datetime.now(timezone.utc).isoformat(),
                "run_id": build["github"] and build["github"]["run_id"]}
     if release.source_map:
@@ -86,8 +82,7 @@ def make_receipt(release, private, pinned):
     return receipt
 
 
-def check_receipt(release, private, repository, builder):
-    """Match the private records to the signer's release and builder. Return the run link."""
+def check_receipt(release, private, repository, builder) -> str | None:
     records, fields = ["receipt.json", "reviews.json"], "builder created_utc run_id"
     if release.source_map:
         records.append("source-map.json")
@@ -95,7 +90,7 @@ def check_receipt(release, private, repository, builder):
     for name in records:
         path = private / name
         require(path.is_file() and not path.is_symlink(), f"missing or linked private {name}")
-    expected = bindings(release, private)
+    expected = receipt_bindings(release, private)
     if release.source_map:
         require(expected["source_map_sha256"] == sha(encode(release.source_map)),
                 "private source map differs from the pinned sources")
@@ -127,17 +122,16 @@ def check_receipt(release, private, repository, builder):
     return f"{GITHUB}{repository}/actions/runs/{github['run_id']}/attempts/{github['run_attempt']}"
 
 
-def statement(release, repository, builder, invocation):
-    """Own every public claim. Signing emits exactly this value and verification expects it."""
+def statement(release, repository, builder, run_link):
     source = GITHUB + repository
     ref = "refs/tags/" + release.version
     details = {"builder": {"id": DOCS + "#local", "version": {"ai-release-kit": __version__}}}
     if builder is not None:
         run = re.escape(source) + f"/actions/runs/{NUMBER}/attempts/{NUMBER}"
-        require(isinstance(invocation, str) and re.fullmatch(run, invocation),
+        require(isinstance(run_link, str) and re.fullmatch(run, run_link),
                 "expected a GitHub Actions run link for the product repository")
         details["builder"]["id"] = GITHUB + builder.repository + WORKFLOW + builder.commit
-        details["metadata"] = {"invocationId": invocation}
+        details["metadata"] = {"invocationId": run_link}
     files = {"policy.json": release.policy_sha256}
     components = []
     if release.source_map:
@@ -162,12 +156,11 @@ def statement(release, repository, builder, invocation):
             "runDetails": details}}
 
 
-def check_statement(authenticated, release, repository, builder):
-    """Require exactly the expected claims. Only the run link comes from the signer."""
+def check_statement(authenticated, release, repository, builder) -> str | None:
     try:
-        invocation = authenticated["predicate"]["runDetails"]["metadata"]["invocationId"]
+        run_link = authenticated["predicate"]["runDetails"]["metadata"]["invocationId"]
     except (KeyError, TypeError):
-        invocation = None
-    require(authenticated == statement(release, repository, builder, invocation),
+        run_link = None
+    require(authenticated == statement(release, repository, builder, run_link),
             "signed provenance does not match this checkout, repository, builder and kit version")
-    return invocation
+    return run_link

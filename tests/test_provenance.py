@@ -1,4 +1,3 @@
-"""Exercise the attestation commands offline. A keyed hash simulates the signing adapter."""
 import io
 import json
 import os
@@ -61,7 +60,6 @@ def fake_sign(archive, statement, key, public_key):
 
 
 def repack(source, target):
-    """Write the same members into an archive with other bytes."""
     with ZipFile(source) as old, ZipFile(target, "w") as new:
         for name in old.namelist():
             new.writestr(name, old.read(name))
@@ -106,7 +104,6 @@ class ProvenanceTest(unittest.TestCase):
                         patch("releasekit.scanners.run_json", side_effect=fake_tools)):
             context.__enter__()
             self.addCleanup(context.__exit__, None, None, None)
-        # A hosted run of this suite carries the metadata of its own workflow.
         for name in [n for n in os.environ if n.startswith(("GITHUB_", "KIT_"))]:
             del os.environ[name]
         self.key, self.public = self.work / "test.key", self.work / "test.pub"
@@ -153,7 +150,6 @@ class ProvenanceTest(unittest.TestCase):
         self.run_kit(product, "verify-attestation", builder, repository, *extra)
 
     def assert_refused(self, message, action, product, *args, **options):
-        """The CLI stops with a reason and leaves the distribution files as they were."""
         folder = product.archive.parent
         before = {path.name: digest(path) for path in folder.iterdir()}
         with self.assertRaises(SystemExit) as stop:
@@ -161,8 +157,7 @@ class ProvenanceTest(unittest.TestCase):
         self.assertRegex(str(stop.exception), "(?s)^STOP: .*(" + message + ")")
         self.assertEqual({path.name: digest(path) for path in folder.iterdir()}, before)
 
-    def expected(self, product, kind, hosted):
-        """Spell out the published format independently of the code that builds it."""
+    def expected_statement(self, product, kind, hosted):
         source, ref = "https://github.com/" + PRODUCT, "refs/tags/" + TAG
         manifest = digest(EXAMPLE / "release.json")
         inputs = [{"name": "policy.json", "digest": {"sha256": digest(EXAMPLE / "policy.json")}}]
@@ -199,7 +194,7 @@ class ProvenanceTest(unittest.TestCase):
                     product = self.product(kind, claims)
                     self.attest(product, builder)
                     self.assertEqual(opened(product.bundle.read_bytes()),
-                                     self.expected(product, kind, builder == HOSTED))
+                                     self.expected_statement(product, kind, builder == HOSTED))
                     shutil.rmtree(product.private)
                     self.output.truncate(0)
                     self.verify(product, builder)
@@ -461,24 +456,30 @@ class ProvenanceTest(unittest.TestCase):
             return product._replace(archive=self.work / folder / name)
 
         renamed, disguised = target("renamed", "other-candidate.zip"), target("disguised")
-        repacked, corrupt = target("repacked"), target("corrupt")
+        repacked = target("repacked")
         shutil.copyfile(product.archive, renamed.archive)
         shutil.copyfile(demo.archive, disguised.archive)
         repack(product.archive, repacked.archive)
+        for message, case in (("archive named", renamed), ("mismatch|invalid ZIP", disguised),
+                              ("receipt zip_sha256", repacked)):
+            with self.subTest(message):
+                self.assert_refused(message, self.attest, case)
+        self.attest(product)
+        shutil.copyfile(product.bundle, renamed.bundle)
+        self.assert_refused("archive named", self.verify, renamed)
+
+    def test_signature_is_checked_before_zip_parsing(self):
+        product = self.product()
+        self.attest(product)
+        corrupt = product._replace(archive=self.work / "corrupt" / NAME)
+        corrupt.archive.parent.mkdir()
         with ZipFile(product.archive) as bundle:
             start = bundle.getinfo("sbom.cdx.json").header_offset + 30 + len("sbom.cdx.json")
         data = bytearray(product.archive.read_bytes())
         data[start:start + 8] = b"\xff" * 8
         corrupt.archive.write_bytes(data)
-        for message, case in (("archive named", renamed), ("mismatch|invalid ZIP", disguised),
-                              ("receipt zip_sha256", repacked), ("decompressing", corrupt)):
-            with self.subTest(message):
-                self.assert_refused(message, self.attest, case)
-        self.attest(product)
-        shutil.copyfile(product.bundle, renamed.bundle)
+        self.assert_refused("decompressing", self.attest, corrupt)
         shutil.copyfile(product.bundle, corrupt.bundle)
-        self.assert_refused("archive named", self.verify, renamed)
-        # Untrusted ZIP structures are parsed only after the signature covers the archive.
         self.assert_refused("simulated subject", self.verify, corrupt)
 
     def test_changes_while_signing_leave_no_bundle(self):

@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 from . import provenance
 from .bundle import build, verify
 from .core import SEVERITIES, digest, encode, identity, load_project, read, require, start_evidence
-from .scanners import check_reports, discover, monitor, review
+from .scanners import check_review_evidence, discover, monitor, review
 from .sources import assemble, export_component, fetch_sources, repository_slug
 
 
@@ -63,7 +63,6 @@ def check_plan_pin(source_map):
 
 
 def attestation(args, config, project, loaded, source_map):
-    """Sign or verify the provenance of a candidate from its trusted, tagged checkout."""
     from . import cosign
     manifest, _ = loaded
     check_plan_pin(source_map)
@@ -82,7 +81,6 @@ def attestation(args, config, project, loaded, source_map):
         return release
 
     if args.command == "verify-attestation":
-        # Authenticate the archive before parsing it as a ZIP.
         authenticated = cosign.verify(archive, bundle.read_bytes(), args.public_key)
         release = inspect()
         run = provenance.check_statement(authenticated, release, repository, builder)
@@ -94,7 +92,7 @@ def attestation(args, config, project, loaded, source_map):
     require(not bundle.exists() and not bundle.is_symlink(), f"{bundle} already exists")
     release = inspect()
     run = provenance.check_receipt(release, args.evidence, repository, builder)
-    check_reports(manifest, args.evidence)
+    check_review_evidence(manifest, args.evidence)
     statement = provenance.statement(release, repository, builder, run)
     signed = cosign.sign(archive, statement, args.key, args.public_key)
     require(inspect() == release, "release changed while signing")

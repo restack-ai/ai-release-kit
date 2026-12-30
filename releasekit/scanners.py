@@ -109,8 +109,7 @@ def review_identity(component):
             "files_sha256": identity(component)}
 
 
-def check_reports(manifest, evidence):
-    """Check the scanner files referenced by a candidate receipt without running the tools."""
+def check_review_evidence(manifest, evidence):
     rows = read(evidence / "reviews.json")
     require(isinstance(rows, list) and len(rows) == len(manifest["components"]),
             "incomplete component reviews")
