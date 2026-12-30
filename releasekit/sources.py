@@ -1,4 +1,5 @@
 """Assemble per-component Git snapshots without executing their build scripts."""
+import json
 import os
 import re
 import shutil
@@ -7,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from .core import (digest, encode, exact, files_under, identity, label, load_project,
-                   read, require, segment, token)
+                   read, require, segment, token, unique_keys)
 from .pins import inventory_at, pin_id
 
 REPOSITORY = r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_][a-zA-Z0-9._-]{0,99}"
@@ -80,6 +81,30 @@ def _validate_repo(repo, item):
     require(origin in ([url], [url[:-4]]), f"{item['id']}: origin differs from the plan")
     require(_git(repo, "cat-file", "-t", item["commit"]).strip() == b"commit",
             "pin a commit object, not a tree, annotated tag or blob")
+
+
+def _committed_descriptor(repo, item):
+    _validate_repo(repo, item)
+    name = "component.json" if item["path"] == "." else item["path"] + "/component.json"
+    entry = re.match(rb"100(?:644|755) blob ([0-9a-f]{40})\t",
+                     _git(repo, "ls-tree", "-z", item["commit"], "--", name))
+    require(entry, f"{item['id']}: regular component.json required at the pinned path")
+    data = _git(repo, "cat-file", "blob", entry[1].decode("ascii"))
+    component = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
+    require(component["id"] == item["id"] and component["version"] == item["version"],
+            f"{item['id']}: component ID or version differs from the plan")
+    return component
+
+
+def committed_project(path, repos):
+    """Read the pinned descriptors and product policy without needing any component files."""
+    require(repos is not None and repos.is_dir(), "supply --repos or KIT_REPOS with pinned clones")
+    policy = path.parent / "policy.json"
+    require(policy.is_file() and not policy.is_symlink(), "regular product policy.json required")
+    manifest = plan(path)
+    manifest["components"] = [_committed_descriptor(repos / item["id"], item)
+                              for item in manifest.pop("sources")]
+    return manifest, read(policy)
 
 
 def fetch_sources(path, dest):

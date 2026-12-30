@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,11 +12,12 @@ from zipfile import BadZipFile
 
 from . import provenance
 from .bundle import build, verify
-from .core import (SEVERITIES, digest, encode, exception_expiry, identity, load_project,
-                   read, require, start_evidence)
-from .pins import pin_id
+from .core import (DIGEST, SEVERITIES, digest, encode, exception_expiry, identity, load_project,
+                   read, require, start_evidence, validate_manifest)
+from .pins import check_claim, pin_id, read_pin, weight_format
 from .scanners import check_pin, check_review_evidence, discover, monitor, review
-from .sources import assemble, export_component, fetch_sources, repository_slug
+from .sources import (assemble, committed_project, export_component, fetch_sources,
+                      repository_slug)
 
 SECRETS = {"COSIGN_PASSWORD", "HF_TOKEN", "MLFLOW_TRACKING_TOKEN"}
 
@@ -162,6 +164,26 @@ def arguments(argv):
     export.add_argument("--dest", type=Path, required=True)
     fetch = sub.add_parser("fetch-sources", help="fetch public GitHub commits into a fresh directory")
     fetch.add_argument("--dest", type=Path, required=True)
+    pin = sub.add_parser(
+        "pin-model", help="download one registry model file and propose its pin for review",
+        description="Contact Hugging Face or the MLflow server in MLFLOW_TRACKING_URI, store one weight "
+                    "file and its private pin under --pins, and update release.json for review. A pin "
+                    "fixes the bytes. It does not show that the model is safe, licensed or approved. "
+                    "Nothing is committed to Git.")
+    pin.add_argument("component", help="model component ID in the single project")
+    pin.add_argument("reference", help="hf://OWNER/NAME@REVISION, models:/NAME/VERSION or "
+                                       "models:/NAME@ALIAS, recorded as a fixed commit or version")
+    pin.add_argument("--file", required=True, metavar="PATH", help="weight file path in the registry")
+    pin.add_argument("--sha256", metavar="DIGEST",
+                     help="require this weight digest, obtained from a source other than the registry")
+    restore = sub.add_parser(
+        "fetch-models", help="restore reviewed registry model files into the private store",
+        description="Check every selected component, then download the pinned weight files missing from "
+                    "--pins. Only bytes that match the reviewed pins are kept. This grants no approval.")
+    for command in (pin, restore):
+        command.add_argument("--auth", action="store_true",
+                             help="send HF_TOKEN to Hugging Face or MLFLOW_TRACKING_TOKEN to MLflow, "
+                                  "whichever the model uses (default: ignore both)")
     check = sub.add_parser("verify", help="compare a ZIP with the trusted local project")
     check.add_argument("archive", type=Path)
     check.add_argument("--demo", action="store_true")
@@ -250,6 +272,60 @@ def process(args, project, source_map=None):
     print(output / "bundle" / path.name, checksum)
 
 
+def declared_components(args):
+    """Validate every selected descriptor without needing the model bytes to be present."""
+    if args.sources:
+        checksum = digest(args.sources)
+        check_plan_pin({"sources_sha256": checksum})
+        manifest, policy = committed_project(args.sources, args.repos)
+        require(digest(args.sources) == checksum, "sources.json changed while reading it")
+    else:
+        require(not args.repos, "--repos requires --sources")
+        manifest, policy = read(args.project / "release.json"), read(args.project / "policy.json")
+    return validate_manifest(manifest, policy, allow_expired=True)
+
+
+def propose_pin(args):
+    require(args.pins, "choose a private store with --pins or KIT_PINS")
+    require(not args.sources, "pin a model in its own single project")
+    require(args.sha256 is None or re.fullmatch(DIGEST, args.sha256),
+            "--sha256 expects 64 lowercase hex characters")
+    weight_format(args.file)
+    component = declared_components(args).get(args.component)
+    require(component and component["type"] == "machine-learning-model", "unknown model component")
+    from .registry import pin_model
+    pin, revision = pin_model(args.project, component["id"], args.reference, args.file, args.pins,
+                              sha256=args.sha256, auth=args.auth)
+    print(component["id"], revision)
+    print("Weights", pin["size"], "bytes, SHA-256", pin["sha256"])
+    if pin["digest_basis"] == "first-download":
+        warn("No independent digest vouches for these weights. The pin trusts this first download. "
+             "Confirm the SHA-256 with the publisher.")
+    if not check_claim(pin["license"], component["license"]):
+        warn(f"The registry states no usable license. Confirm {component['license']} with the publisher.")
+    print("PENDING REVIEW. Review the release.json diff and the private pin before committing.")
+
+
+def restore_models(args):
+    require(args.pins, "choose a private store with --pins or KIT_PINS")
+    components = declared_components(args)
+    if args.sources:
+        require(not args.pins.resolve().is_relative_to(args.repos.resolve()),
+                "keep the pin store outside the component clones")
+    else:
+        require(not args.pins.resolve().is_relative_to((args.project / "payload").resolve()),
+                "keep the pin store outside the payload")
+    models = [c for c in components.values() if pin_id(c)]
+    require(models, "no registry-pinned model in the selected project")
+    for c in models:
+        read_pin(args.pins / "pins" / (pin_id(c) + ".json"), c)
+    from .registry import fetch_model
+    for c in models:
+        restored = fetch_model(c, args.pins, auth=args.auth)
+        print(c["id"], "restored and verified" if restored else "already present and verified")
+    print("Weights match their pins. This is not a release approval.")
+
+
 def cli(argv=None):
     args = arguments(argv)
     command = args.command
@@ -272,6 +348,10 @@ def cli(argv=None):
             message = "No supported releases enrolled. No historical releases scanned."
             require(not args.require_enrolled, message)
             warn(message)
+    elif command == "pin-model":
+        propose_pin(args)
+    elif command == "fetch-models":
+        restore_models(args)
     elif command == "fetch-sources":
         require(args.sources, "select a product with --sources")
         fetch_sources(args.sources, args.dest)
