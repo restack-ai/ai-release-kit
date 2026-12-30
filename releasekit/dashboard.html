@@ -79,6 +79,7 @@ a { color: var(--teal); font-weight: 600; text-underline-offset: 3px; }
 
 .gaps { padding: 24px 0 32px; border-top: 1px solid var(--line); }
 .gaps ul { margin-top: 10px; }
+.gaps .plain { margin-top: 8px; }
 .gaps li { display: grid; grid-template-columns: 210px minmax(0, 1fr) minmax(0, 1.4fr); gap: 2px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
 .gaps li > :first-child { font-weight: 600; }
 .gaps details, .gaps dl { grid-column: 2 / -1; }
@@ -314,6 +315,7 @@ function showHeadline() {
   const clauses =
     !total ? ["No supported releases are enrolled."] :
     unchecked.length === total ? ["No release could be checked."] :
+    blocking.length && total === 1 ? [`${plural(blocking.length, "blocking finding")} in this release.`] :
     blocking.length ? [plural(blocking.length, "blocking finding") + (unchecked.length ? "." : ""),
       unchecked.length ? missed : `across ${new Set(blocking.map(f => f.release)).size} of ${plural(total, "release")}.`] :
     unchecked.length ? [missed, "No blocking findings in the rest."] :
@@ -324,8 +326,8 @@ function showHeadline() {
   $("headline").append(...clauses.flatMap((clause, index) =>
     [el("span", { class: !index && (blocking.length || unchecked.length) ? "alarm" : "" }, clause), " "]));
   $("summary").textContent = [
-    findings.length && `The scanner matched ${plural(byAdvisory.size, "advisory", "advisories")} in ` +
-      `${plural(findings.length, "finding")}. ${report.block_at} severity or above blocks, and so does Unknown.`,
+    findings.length && `${plural(findings.length, "finding")} from ${plural(byAdvisory.size, "advisory", "advisories")}. ` +
+      `The monitor blocks findings rated ${report.block_at} or higher. Unknown severity also blocks.`,
     oldestScan && `The oldest scan ran ${dateAndAge(oldestScan)}.`,
     vex.state === "rejected" && "The VEX document was rejected, so its reviews are not included.",
   ].filter(Boolean).join(" ");
@@ -408,7 +410,7 @@ function showCharts() {
     el("summary", null, `Show ${plural(folded.length, "more release")}`,
       unchecked.length > top ? `, ${unchecked.length - top} not checked` : ""),
     folded));
-  if (oldestScan) $("release-chart").append(el("p", { class: "small muted" }, "Ages refer to the report date. Small segments are widened for selection."));
+  if (oldestScan) $("release-chart").append(el("p", { class: "small muted" }, "Select a bar to filter the list. Ages refer to the report date. Small segments are widened for selection."));
 
   $("review-section").hidden = !findings.length;
   const statuses = statusOrder.map(status => ({ status, own: findings.filter(f => f.status === status) })).filter(row => row.own.length);
@@ -436,12 +438,20 @@ function showGaps() {
   if (unchecked.length) gaps.push(el("li", null,
     el("span", { class: "alarm" }, "Not checked"),
     el("strong", null, plural(unchecked.length, "release")),
-    el("p", { class: "muted" }, "Vulnerabilities are unknown. Correct each problem and run the monitor again."),
+    el("p", { class: "muted" }, "Fix these scan errors before using a new draft. The draft omits unchecked releases."),
     facts(unchecked.map(release => [releaseName(release), release.error]))));
+  const stale = countBy(findings, "status", "stale");
+  if (stale) gaps.push(el("li", null,
+    el("span", { class: "alarm" }, "Review out of date"),
+    el("strong", null, plural(stale, "finding")),
+    el("div", null, el("p", { class: "muted" },
+      "Reassess reviews after 90 days or when severity or suggested fixes change."),
+      el("button", { id: "stale-reviews", type: "button", class: "plain",
+        click: () => { filterBy({ status: "stale" }); goToFindings(); } }, "Show findings for review"))));
   if (vex.state === "rejected") gaps.unshift(el("li", null,
     el("span", { class: "alarm" }, "VEX document rejected"), el("strong", null, "All reviews"),
-    el("div", null, el("p", null, `Reason: ${vex.error}`),
-      el("p", { class: "muted" }, "Findings are shown without their reviews. Correct the document and run the monitor again."))));
+    el("div", null, el("p", null, vex.error),
+      el("p", { class: "muted" }, "Correct the document and run the report again to include your reviews."))));
   if (vex.unmatched.length) gaps.push(el("li", null,
     el("span", null, "Unmatched reviews"),
     el("strong", null, plural(vex.unmatched.length, "VEX statement")),
