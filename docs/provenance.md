@@ -133,6 +133,8 @@ Choose the options that match your product. Global options go before the command
 | Single project | `--project project` |
 | Multiple repositories | `--sources product/sources.json --repos PATH_TO_CLONES` |
 
+If a [registry-pinned model](registry.md) has no weights in its payload directory, also pass `--pins STORE` before the command name. Both commands read the weights from `STORE/blobs/` without contacting the registry. `attest` checks the copy of each pin file in the private evidence. `verify-attestation` needs only the weights, so you can keep the pin file from verifiers.
+
 For public component repositories, a verifier can create the clones with [`fetch-sources`](multi-repo.md#3-assemble-by-commit). If the bundle is not beside the ZIP, pass `--bundle PATH` after the command name.
 
 ### Verify a historical release
@@ -180,7 +182,7 @@ A v1 build checks the tagged product inputs, scans the software components and p
 
 `verify-attestation` recomputes every value except the run link from the checkout, the ZIP and your options. An extra or changed claim fails. For the run link, it checks the format and the product repository.
 
-The private receipt stays with the release team. It adds the build time, operating system, architecture, Python version, scan review digest and pin result. Multi-repository evidence also has a source map with component repository names and review references. The bundle omits these private records. It includes the product repository and tag, component IDs and commits. For a GitHub build the `builder.id` names the selected kit repository, workflow and exact commit. Review that disclosure before you share it.
+The private receipt stays with the release team. It adds the build time, operating system, architecture, Python version, scan review digest and pin result. Multi-repository evidence also has a source map with component repository names and review references. Evidence for a registry-pinned model also has its private pin file. The bundle omits these private records. It includes the product repository and tag, component IDs and commits. It does not name the model registry or reference. The release manifest digest covers the pin ID in `model.revision`. For a GitHub build the `builder.id` names the selected kit repository, workflow and exact commit. Review that disclosure before you share it.
 
 ## Local
 

@@ -2,7 +2,7 @@
 
 ## Choose a caller
 
-**Use this repository directly.** [The local caller](../.github/workflows/assurance.yml) invokes [the reusable workflow](../.github/workflows/reusable-assurance.yml) from the same commit. It runs the bundled example until you set the repository variable `KIT_PROJECT` to your own project directory. For a release assembled from public repositories, set `KIT_SOURCES` to the path of the reviewed sources file, such as `product/sources.json`. This takes precedence over `KIT_PROJECT`.
+**Use this repository directly.** [The local caller](../.github/workflows/assurance.yml) invokes [the reusable workflow](../.github/workflows/reusable-assurance.yml) from the same commit. It runs the bundled example until you set the repository variable `KIT_PROJECT` to your own project directory. For a release assembled from public repositories, set `KIT_SOURCES` to the path of the reviewed sources file, such as `product/sources.json`. This takes precedence over `KIT_PROJECT`. If the release uses registry-pinned models, set `KIT_PINS` to the [committed model store](#supply-registry-pinned-models).
 
 With neither variable configured, a `v*` tag marks a version of the kit. The local caller runs the checks and scans the bundled example, with no product candidate or upload. Setting either variable opts this caller into product tag gating. A `v*` tag must then match the product version in the manifest exactly before a candidate is built.
 
@@ -14,6 +14,7 @@ The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` 
 | --- | --- |
 | `with.project` | Project path relative to the caller checkout. The reusable workflow defaults to `project`. |
 | `with.sources` | Optional path to a [multi-repository release definition](multi-repo.md) in the caller checkout. A nonempty value selects this mode, with the product policy beside that file. |
+| `with.model_pins` | Assurance only, available from v0.4.0. Optional path to a [committed model store](#supply-registry-pinned-models) in the caller checkout. Empty by default. |
 | `with.candidate_on_tag` | Assurance only. Optional boolean, default `true`. Existing consumers that omit it keep building candidates on `v*` tag pushes. With `false`, tag pushes still run the checks and scan, and `artifact_id` is empty. |
 | `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
 | `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push with `candidate_on_tag` enabled. Empty in all other runs. Use only from a downstream job that declares `needs: assurance`. |
@@ -36,6 +37,34 @@ Other repositories can call a private kit only if they are private and the kit's
 [GitHub warns about this setting](https://docs.github.com/en/actions/how-tos/reuse-automations/share-with-your-organization). Outside collaborators on a calling repository gain indirect access to the private kit and can view the logs of runs that use it. GitHub gives the runner a read token for the kit repository that expires after one hour. Kit test output and file names can appear in those logs. Keep secrets and confidential material out of the kit.
 
 This access covers the kit only. `fetch-sources` reads component repositories over HTTPS without credentials, so every repository in `sources.json` must be public. Sharing a private component repository through Actions settings does not change that.
+
+### Supply registry-pinned models
+
+The workflows never contact a model registry. If a model component has a [registry pin](registry.md), commit its reviewed store to the caller repository and set `model_pins`. Pin a kit revision from v0.4.0 or later.
+
+```yaml
+with:
+  project: project
+  model_pins: model-store
+```
+
+| Path in the store | Needed for |
+| --- | --- |
+| `pins/PIN_ID.json` | Every candidate with a pinned model. `PIN_ID` is the value after `pin-sha256:` in `model.revision`. |
+| `blobs/WEIGHT_SHA256` | Weights that are absent from the component's payload directory. |
+
+The path must be a directory below the checkout root with a `pins` directory inside. The job rejects absolute paths, `..` and symbolic links. Without `model_pins`, a pull request or branch run warns that the pins were not checked if the payload holds the weights. It fails if the weights are missing. A tagged candidate always needs the pins.
+
+**Check who can read the repository first.** Anyone with read access can see the pin files and copy the weights, and Git history keeps both after you delete them. A public repository makes both public. A candidate also contains the weights, and users with access to the run can download it for seven days.
+
+Preserve the exact bytes before adding the store to Git. In the caller's `.gitattributes`, adjust `model-store` to match your directory.
+
+```gitattributes
+model-store/pins/*.json -text
+model-store/blobs/* -text
+```
+
+Check a fresh clone with `python3 -m releasekit --project project --pins model-store check` using a trusted kit. If Git already converted line endings, restore the original bytes and stage them again. Commit ordinary files. The workflow does not fetch Git LFS objects, and [GitHub blocks files larger than 100 MiB](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github). For a larger model, or a store that must stay out of GitHub, build the candidate on a trusted machine and sign it with [private provenance](provenance.md).
 
 ### Hand off a candidate
 
@@ -99,7 +128,7 @@ Pin a kit revision that contains `reusable-attested.yml`. It is available from `
 1. In the standard caller, `.github/workflows/assurance.yml`, delete the `tags: ['v*']` line. Keep the pull request, branch and manual triggers. If both callers run on tags, each one builds its own candidate and only one is signed.
 2. Copy [the attested caller template](../templates/caller-attested.yml) to `.github/workflows/release.yml` in the same repository.
 3. Replace `YOUR-ORG/ai-release-kit` and `REPLACE_WITH_REVIEWED_COMMIT_SHA`. Use the same reviewed 40-character commit in both callers.
-4. Set the same `project` or `sources` input in both callers. The attested workflow always builds a candidate on a `v*` tag, so it has no `candidate_on_tag` input.
+4. Set the same `project` or `sources` input in both callers, and the same `model_pins` if you use it. The attested workflow always builds a candidate on a `v*` tag, so it has no `candidate_on_tag` input.
 5. Move any publisher that depends on the standard `handoff` job into the attested caller and [use its IDs](#use-the-ids). The standard `handoff` job no longer runs on tags.
 6. Before you merge, try both callers in a test repository with a disposable version tag. [Verify the signed ZIP](#verify-the-signed-zip) there. The kit's offline tests do not contact GitHub's signing service.
 
@@ -250,7 +279,7 @@ The schema helper downloads two fixed upstream JSON schemas and verifies their S
 
 ## Evidence and approval
 
-Local files in `out/candidate/private/` include the Syft and Grype reports, observed packages, policy decisions and a receipt. For multiple repositories, `source-map.json` records component commits and review references. To bind the candidate to an independently reviewed plan, set the caller repository variable [`KIT_APPROVED_SOURCES_SHA256`](multi-repo.md#pin-a-reviewed-plan).
+Local files in `out/candidate/private/` include the Syft and Grype reports, observed packages, policy decisions and a receipt. For multiple repositories, `source-map.json` records component commits and review references. For each registry-pinned model, `COMPONENT_ID.pin.json` is an exact copy of the private pin file. To bind the candidate to an independently reviewed plan, set the caller repository variable [`KIT_APPROVED_SOURCES_SHA256`](multi-repo.md#pin-a-reviewed-plan).
 
 The hosted runner discards local reports when the job ends. To keep an encrypted copy, use a dedicated review key and the following procedure.
 

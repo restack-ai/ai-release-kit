@@ -1,4 +1,5 @@
 """Assemble per-component Git snapshots without executing their build scripts."""
+import json
 import os
 import re
 import shutil
@@ -7,7 +8,8 @@ import tempfile
 from pathlib import Path
 
 from .core import (digest, encode, exact, files_under, identity, label, load_project,
-                   read, require, segment, token)
+                   read, require, segment, token, unique_keys)
+from .pins import inventory_at, pin_id
 
 REPOSITORY = r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_][a-zA-Z0-9._-]{0,99}"
 COMMIT = r"[a-f0-9]{40}"
@@ -81,6 +83,29 @@ def _validate_repo(repo, item):
             "pin a commit object, not a tree, annotated tag or blob")
 
 
+def _committed_descriptor(repo, item):
+    _validate_repo(repo, item)
+    name = "component.json" if item["path"] == "." else item["path"] + "/component.json"
+    entry = re.match(rb"100(?:644|755) blob ([0-9a-f]{40})\t",
+                     _git(repo, "ls-tree", "-z", item["commit"], "--", name))
+    require(entry, f"{item['id']}: regular component.json required at the pinned path")
+    data = _git(repo, "cat-file", "blob", entry[1].decode("ascii"))
+    component = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
+    require(component["id"] == item["id"] and component["version"] == item["version"],
+            f"{item['id']}: component ID or version differs from the plan")
+    return component
+
+
+def committed_project(path, repos):
+    require(repos is not None and repos.is_dir(), "supply --repos or KIT_REPOS with pinned clones")
+    policy = path.parent / "policy.json"
+    require(policy.is_file() and not policy.is_symlink(), "regular product policy.json required")
+    manifest = plan(path)
+    manifest["components"] = [_committed_descriptor(repos / item["id"], item)
+                              for item in manifest.pop("sources")]
+    return manifest, read(policy)
+
+
 def fetch_sources(path, dest):
     """Fetch only public GitHub repositories into a previously unused location."""
     doc = plan(path)
@@ -130,7 +155,7 @@ def _copy_tree(repo, item, root, metadata):
     require(metadata.is_file() and seen, f"{item['id']}: component.json and files/ required")
 
 
-def assemble(path, repos, staging):
+def assemble(path, repos, staging, pins=None):
     """Build a temporary single-project view and a separate, private source map."""
     require(repos is not None and repos.is_dir(), "supply --repos or KIT_REPOS with pinned clones")
     policy = path.parent / "policy.json"
@@ -150,7 +175,8 @@ def assemble(path, repos, staging):
         component = read(descriptor)
         require(component["id"] == key and component["version"] == item["version"],
                 f"{key}: component ID or version differs from the plan")
-        require(component["files"] == files_under(root), f"{key}: pinned file inventory mismatch")
+        require(component["files"] == inventory_at(root, component, pins),
+                f"{key}: pinned file inventory mismatch")
         manifest["components"].append(component)
         source_map["components"].append({**item, "component_sha256": digest(descriptor),
                                          "files_sha256": identity(component)})
@@ -161,19 +187,24 @@ def assemble(path, repos, staging):
     return source_map
 
 
-def export_component(project, component_id, dest):
+def export_component(project, component_id, dest, pins=None):
     """Prepare a source contract from a known project. This does not grant approval."""
-    manifest, _ = load_project(project)
+    manifest, _ = load_project(project, pins=pins)
     item = next((c for c in manifest["components"] if c["id"] == component_id), None)
     require(item, "unknown component id")
     require(not dest.exists() and not dest.is_symlink(), "choose a new destination")
     require(not dest.resolve().is_relative_to((project / "payload").resolve()),
             "export outside the payload")
+    source = project / "payload" / component_id
+    omitted = source / item["model"]["weights"] if pin_id(item) else None
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         staged = Path(tmp) / "component"
         folder = staged / "files"
-        shutil.copytree(project / "payload" / component_id, folder, symlinks=True)
-        require(files_under(folder) == item["files"], "component changed during export")
+        shutil.copytree(source, folder, symlinks=True,
+                        ignore=lambda parent, names: [n for n in names if Path(parent, n) == omitted])
+        kept = {name: value for name, value in item["files"].items() if source / name != omitted}
+        require(files_under(folder) == kept, "component changed during export")
         (staged / "component.json").write_bytes(encode(item))
         staged.rename(dest)
+    return omitted

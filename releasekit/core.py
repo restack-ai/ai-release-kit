@@ -41,10 +41,12 @@ def encode(obj):
     return (json.dumps(obj, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
-def start_evidence(folder, source_map):
+def start_evidence(folder, source_map, pin_files=None):
     folder.mkdir(parents=True, exist_ok=False)
     if source_map is not None:
         (folder / "source-map.json").write_bytes(encode(source_map))
+    for name, data in (pin_files or {}).items():
+        (folder / name).write_bytes(data)
 
 
 def sha(data):
@@ -188,9 +190,8 @@ def check_component(c, ids, policy):
                 "expected one Docker tar and an immutable registry digest")
 
 
-def load_project(project, refresh=False, *, verify_only=False):
-    manifest = read(project / "release.json")
-    policy = read(project / "policy.json")
+def validate_manifest(manifest, policy, *, allow_expired=False, payload=None, refresh=False, pins=None):
+    from .pins import inventory_at, pin_id
     exact(manifest, "name version supplier license components", "release")
     token(manifest["name"], "release name")
     token(manifest["version"], "release version")
@@ -201,19 +202,29 @@ def load_project(project, refresh=False, *, verify_only=False):
         token(c["id"], "component id")
     ids = {c["id"] for c in items}
     require(len({i.casefold() for i in ids}) == len(items), "duplicate component id")
-    root = project / "payload"
-    require(root.is_dir() and not root.is_symlink() and
-            {p.name for p in root.iterdir()} == ids, "payload does not match component IDs")
+    if payload is not None:
+        require(payload.is_dir() and not payload.is_symlink() and
+                {p.name for p in payload.iterdir()} == ids, "payload does not match component IDs")
     for c in items:
-        folder = root / c["id"]
-        actual = files_under(folder)
-        if refresh:
-            c["files"] = actual
-        require(actual == c["files"], f"{c['id']}: file set or SHA-256 changed")
+        if payload is not None:
+            actual = inventory_at(payload / c["id"], c, pins)
+            if refresh:
+                c["files"] = actual
+            require(actual == c["files"], f"{c['id']}: file set or SHA-256 changed")
         check_component(c, ids, policy)
         if c["type"] == "machine-learning-model":
+            pin_id(c)
             for key in ("weights", "card"):
-                require((folder / c["model"][key]).stat().st_size > 0, f"empty {key}")
-    validate_policy(policy, {c["id"]: c for c in items}, allow_expired=verify_only)
+                require(c["files"][c["model"][key]] != sha(b""), f"empty {key}")
+    components = {c["id"]: c for c in items}
+    validate_policy(policy, components, allow_expired=allow_expired)
     check_license(manifest, policy)
+    return components
+
+
+def load_project(project, refresh=False, *, verify_only=False, pins=None):
+    manifest = read(project / "release.json")
+    policy = read(project / "policy.json")
+    validate_manifest(manifest, policy, allow_expired=verify_only, payload=project / "payload",
+                      refresh=refresh, pins=pins)
     return manifest, policy

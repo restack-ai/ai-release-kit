@@ -1,4 +1,4 @@
-# Validation for 0.3.0
+# Validation for 0.4.0
 
 Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the output for skipped tests and see [local requirements](../CONTRIBUTING.md#local-checks). The reusable assurance workflow runs this suite from the staged kit on each invocation.
 
@@ -8,6 +8,10 @@ Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the 
 | [Tag routing](../tests/test_gate.py) | Runs the shipped [gate](../tools/gate-release.sh) and CLI against a temporary Git repository with two tags on the same commit. Checks the caller settings, failure path and public upload paths. |
 | [Artifact handoff](../tests/test_handoff.py) | Runs both ID checks. Empty, malformed and non-ASCII IDs must leave the output empty. |
 | [Monitoring](../tests/test_adoption.py) | Counts successful rechecks. An empty index or a failing scan cannot produce a successful count. |
+| [Registry HTTP](../tests/test_registry_http.py) and [resolution](../tests/test_registries.py) | Check redirects, token handling, sizes, exact source identities and truncated transfers with local fixtures. |
+| [Pin rules](../tests/test_pins.py) and [model store](../tests/test_registry.py) | Check the private record, license claim, content hashes, safe replacement and cache reuse. |
+| [Registry CLI](../tests/test_model_commands.py) and [release](../tests/test_pinned_release.py) | Restore files in both layouts and replay reviews without registry access. Exercise the Git checkout, failed scans and signing. |
+| [Workflow model inputs](../tests/test_registry_workflow.py) | Check input forwarding and run the caller path checks against regular and linked directories. |
 | [Private provenance](../tests/test_provenance.py) | Compares the signed claims with the tagged product checkout and checks each private input before signing. Exercises both product layouts. |
 | [Cosign](../tests/test_cosign.py) | Checks the bundle format, key handling and subject. The live tests exercise real signatures with temporary keys and a 129 MiB input. |
 | [GitHub attestations](../tests/test_attested.py) | Checks the signing job's input validation and permissions, plus the binding between the uploaded files and receipt. |
@@ -15,6 +19,20 @@ Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the 
 The offline suite uses scanner fixtures. It checks selected workflow settings as text. Use the [hosted trial](#first-github-hosted-trial) to verify GitHub expression evaluation, private kit sharing and the artifact ID returned by the service. Use a separate test repository and keep trial SBOMs out of your production support index.
 
 `actionlint` 1.7.12 flags the [`$/` action syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) and the [job workflow identity fields](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). In the assurance and monitoring jobs, check that the hosted log records the expected kit repository and full commit SHA.
+
+## Registry checks
+
+1. Run the [local MLflow example](registry.md#try-it-with-a-local-mlflow-server). Check the reviewed weight SHA-256 against the store and the ZIP. Move the alias to another version, copy just `pins/` to a new store, then run `fetch-models` against the original project. Expect the original version. Overwriting the original artifact must stop recovery into an empty store.
+2. Repeat with a [Hub model](registry.md#pin-from-hugging-face) that you may download. Check the full commit and digest. A wrong independent digest must leave the manifest unchanged. Keep transfer tests separate from product releases.
+3. Disconnect the registry. With a complete store, run `check`, `demo` and `verify --demo` in both layouts. The same descriptors, pins and bytes must give the same ZIP. Change the stored weights when there is no payload copy. Both layouts must refuse them. The single-project `lock` command must refuse them too.
+4. Build a tagged candidate with current scanners. Inspect the public SBOM, the ZIP members and the separate private evidence. The archive must contain the weights. Only the private evidence should contain the pin file. Repeat the [signing checks](#signing-checks) with a missing or altered pin. Signing must stop.
+5. In a private test caller, [stage a synthetic model store](github.md#supply-registry-pinned-models). Verify the tag handoff, public files and decrypted pin. Keep production models and credentials out of this test.
+
+We exercised the CLI with a public Hub model and disposable MLflow 3.0.0 and 3.19.0 servers. The older server used chunked transfer without a length header. The kit recovered the size from its artifact listing. The trials covered run artifacts and logged models. They did not test private Hub access or direct cloud object stores.
+
+In a separate test, we put MLflow 3.19.0 behind a local HTTPS gateway. When we pointed `fetch-models --auth` at a second gateway, the client stopped before making a connection.
+
+A temporary tag in the private kit repository exercised a caller based on `d80a35d`. The test supplied the example weights only through `model_pins` and embedded a disposable encryption recipient in the test workflow. We matched the downloaded ZIP to the handoff, checked the weights and SBOM, and compared the decrypted pin with the caller’s original file. We signed the candidate locally with a disposable key. Verification used the tagged checkout, the public key, the signature bundle and a store containing only the weights. This test used one repository.
 
 ## Signing checks
 
@@ -25,7 +43,11 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 
 The local tests cannot establish GitHub's OIDC identity or issuance of a GitHub attestation. Record those results separately from local signatures and workflow simulations.
 
-We tested private calls between two repositories at kit commits `82fbf24` and `d593db4`. The second trial used the repository-neutral identifiers in the [build specification](provenance.md#candidate-v1). In both trials GitHub ran the kit tests with Cosign, staged the pinned kit in the caller and returned a candidate and sealed evidence. We signed each downloaded candidate offline with a disposable key and verified it against the product and kit commits.
+### Hosted signing trials for 0.3.0
+
+We tested private calls between two repositories at kit commits `82fbf24` and `d593db4`. The second trial used the repository-neutral identifiers in the [build specification](provenance.md#candidate-v1). In each trial, the product workflow staged the pinned kit and ran the default suite. It skipped the nine tests that required Cosign. The kit pull request ran those tests in its own `cosign-tests` job.
+
+Both product runs returned a candidate and sealed evidence. We signed each downloaded candidate offline with a disposable key and verified it against the product and kit commits.
 
 In both trials a manual call through the attested workflow ran both assurance jobs and skipped signing. Native OIDC signing and GitHub attestation issuance remain unverified on a supported plan.
 

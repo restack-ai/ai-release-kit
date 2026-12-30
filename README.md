@@ -1,12 +1,18 @@
-# AI Release Kit
+# AI Release Kit v0.4.0
 
-[한국어 안내](README.ko.md) · [Team responsibilities](docs/operations.md) · [Inventory format](docs/profile.md) · [GitHub setup](docs/github.md)
+[한국어 안내](README.ko.md) · [Team responsibilities](docs/operations.md) · [Inventory format](docs/profile.md) · [Model registries](docs/registry.md) · [GitHub setup](docs/github.md)
 
 A starter repository for teams shipping AI software. Build one CycloneDX 1.6 bill of materials for the release that users receive. Keep the application, packages, model weights and any shipped data identifiable even when they follow different release schedules.
 
 The included example is a Python predictor with a local library and a two-parameter model. It runs offline. The live path adds Syft for package discovery and Grype for vulnerability checks. The CLI uses the Python standard library. No commercial account, cloud platform or organizational directory is required.
 
-## What changed in 0.3.0
+## What changed in 0.4.0
+
+- [Pin a model from Hugging Face or MLflow](#pin-a-model-from-a-registry). `pin-model` downloads one weight file and proposes its SHA-256 for review. `fetch-models` restores the same bytes later.
+- Registry names, versions and paths stay in a private store. The public SBOM carries the weight SHA-256 and a hash of the private record.
+- Registry use is optional. Existing commands never contact a model registry, and existing projects and callers work unchanged.
+
+## Signing options since 0.3.0
 
 - [Sign a candidate offline](#sign-a-candidate) with your own key. `attest` writes SLSA provenance to a file beside the ZIP, and `verify-attestation` checks it against your reviewed checkout.
 - On supported GitHub plans, an opt-in workflow can [sign with GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) instead. In a public repository, each signature leaves a permanent public record.
@@ -40,7 +46,7 @@ python3 -m unittest discover -s tests -v
 
 Expect `score=8.000`. The ZIP contains the same payload, `sbom.cdx.json` and `SHA256SUMS`. Inspect the standalone SBOM and external ZIP checksum in `out/demo/bundle/`. Use `-B` when running Python from a staged directory to prevent cache files from entering the payload. Each run preserves earlier output. To repeat a build, choose a fresh directory with `python3 -m releasekit --out out/second demo`.
 
-The suite skips the live signing tests by default. To include them, put a verified Cosign v3.1.7 on `PATH` and set `KIT_TEST_COSIGN=1`. The installer needs Linux x86_64 and network access. The signing tests run offline with disposable keys.
+The registry tests use synthetic data and never contact Hugging Face or an external MLflow server. The suite skips the live signing tests by default. To include them, put a verified Cosign v3.1.7 on `PATH` and set `KIT_TEST_COSIGN=1`. The installer needs Linux x86_64 and network access. The signing tests run offline with disposable keys.
 
 ```bash
 mkdir -p out
@@ -96,6 +102,8 @@ In this repository, `v*` tags mark kit versions until you set the GitHub variabl
 | --- | --- | --- |
 | Inspect a new build | `inventory project/payload/runtime` | Proposed packages and raw Syft JSON |
 | Prepare a component | `export-component runtime --dest out/app-input` | Reviewed descriptor and payload for a source repository |
+| Pin a registry model | `--pins ../model-store pin-model` with a [reference and file](#pin-a-model-from-a-registry) | Private pin and weights, plus a proposed `release.json` change |
+| Restore pinned models | `--pins ../model-store fetch-models` | Weights that match the reviewed pins |
 | Stage public Git inputs | `--sources product/sources.json fetch-sources --dest out/repos` | Pinned objects for the selected product |
 | Refresh file hashes | `lock` | Rewrites the selected manifest for review |
 | Check declared inputs | `check` | Offline integrity and policy validation |
@@ -106,6 +114,48 @@ In this repository, `v*` tags mark kit versions until you set the GitHub variabl
 | Sign a candidate offline | `attest path/to/archive.zip` with [signing options](#sign-a-candidate) | New `archive.zip.sigstore.json` beside the ZIP |
 | Check signed provenance | `verify-attestation path/to/archive.zip` with [trusted values](#sign-a-candidate) | Signature and claims checked against the tagged checkout |
 | Follow supported releases | `monitor --require-enrolled` | Rechecks enrolled SBOMs with Grype and fails on an empty index |
+
+## Pin a model from a registry
+
+If your weights are in Hugging Face or MLflow, `pin-model` downloads one weight file and proposes its SHA-256 in `release.json`. An MLflow alias becomes a version number, and a Hugging Face branch or tag becomes a full commit SHA. Later builds use the reviewed bytes even if the alias or branch moves.
+
+Start with a reviewed model component in your `project/` copy. If `payload/model/` holds different weights, move them outside the project first. Keep the store outside the checkout. Set the two directories, then choose **one** of the registry commands. Replace the server address and uppercase placeholders with your own values.
+
+```bash
+unset KIT_SOURCES KIT_REPOS
+export KIT_PROJECT=project
+export KIT_PINS=../model-store
+```
+
+**MLflow**
+
+```bash
+export MLFLOW_TRACKING_URI=https://mlflow.example.com
+python3 -m releasekit pin-model model models:/NAME/VERSION \
+  --file PATH/IN/MODEL/model.safetensors --sha256 EXPECTED_SHA256
+```
+
+**Hugging Face**
+
+```bash
+python3 -m releasekit pin-model model hf://OWNER/MODEL@REVISION \
+  --file model.safetensors --sha256 EXPECTED_SHA256
+```
+
+Get the expected SHA-256 from the training job or publisher, separately from the registry. Without `--sha256`, an MLflow pin trusts the first download and the command prints a warning. Review the `release.json` diff, model card, license and component version before you commit. The pin fixes the bytes. A maintainer still decides whether the model is safe and may be redistributed.
+
+To restore weights on another machine, check out the reviewed project and set `KIT_PROJECT` and `KIT_PINS` there. Transfer `pins/` privately into `$KIT_PINS/`, then run `python3 -m releasekit fetch-models`. For MLflow, set the same `MLFLOW_TRACKING_URI` first. Only `pin-model` and `fetch-models` contact a model registry. They ignore tokens unless you add `--auth`, which reads `HF_TOKEN` or `MLFLOW_TRACKING_TOKEN` from the environment.
+
+| Location | What it contains |
+| --- | --- |
+| Public ZIP and SBOM | The weights in the ZIP, their SHA-256, the reviewed model fields and a `pin-sha256:` value |
+| Private `KIT_PINS` store | The registry name, version or commit, remote file path and license claim in `pins/`, and the downloaded weights in `blobs/` |
+
+**Keep the store private.** A private registry does not keep the weights private after release. Everyone who receives the ZIP receives the weights.
+
+The GitHub workflows never contact a model registry. If a release uses a pinned model, set the optional `model_pins` input to a store directory committed in the caller repository. Everyone who can read that repository can read the pins, so use a private repository if the registry details are confidential. Commit the weights as ordinary files in `blobs/` or the payload. Git LFS pointers do not work. Callers that use only local models need no change.
+
+The [registry guide](docs/registry.md) covers a complete example, repinning, recovery and limits.
 
 ## Sign a candidate
 
@@ -137,7 +187,7 @@ python3 -m releasekit verify-attestation "$ZIP" \
 
 Candidates must be built, signed and verified with the same kit version. For a GitHub-built candidate, replace `local` with the reviewed `OWNER/KIT@COMMIT` and use the full 40-character commit. Signing also needs the candidate's private evidence, so [retain an encrypted copy](docs/github.md#evidence-and-approval) and decrypt it on the signing machine.
 
-Use the same kit version and Cosign v3.1.7 to verify the ZIP and its signature file against the tagged checkout. A multi-repository verifier also needs the pinned component clones. Fetch them before going offline. You can verify without private evidence. Get the public key through a trusted channel, separate from the download. Take the repository, tag and builder from your release review.
+Use the same kit version and Cosign v3.1.7 to verify the ZIP and its signature file against the tagged checkout. A multi-repository verifier also needs the pinned component clones. Fetch them before going offline. For a [pinned model](#pin-a-model-from-a-registry), signing and verification need the weights in the payload or the `KIT_PINS` store. You can verify without private evidence. Get the public key through a trusted channel, separate from the download. Take the repository, tag and builder from your release review.
 
 Recipients without access to the source or kit can [verify the signature and ZIP digest with Cosign alone](docs/provenance.md#verify-with-cosign-alone). They must compare the signed claims with their release record separately.
 
@@ -145,7 +195,7 @@ Recipients without access to the source or kit can [verify the signature and ZIP
 
 ## What is covered
 
-This starter targets file-based releases. A Docker archive can represent one image. For a hosted platform, keep a deployment ledger that joins immutable images, serving configurations and model revisions. [The operating guide](docs/operations.md) explains that workflow. The kit does not query production, publish releases, evaluate model safety or enforce a human's identity. It cannot prove the absence of undiscovered dependencies or vulnerabilities.
+This starter targets file-based releases. A Docker archive can represent one image. Registry support covers one complete `json`, `safetensors`, `onnx` or `gguf` weight file per model component. For a hosted platform, keep a deployment ledger that joins immutable images, serving configurations and model revisions. [The operating guide](docs/operations.md) explains that workflow. The kit does not query production, publish releases, evaluate model safety or enforce a human's identity. It cannot prove the absence of undiscovered dependencies or vulnerabilities.
 
 Software inventory and model provenance serve different purposes. The example uses CycloneDX model components and custom properties, with a model card as supporting evidence. It does not claim a full training lineage or automatic compliance with any regulation.
 

@@ -33,6 +33,11 @@ PATH="$PWD/out/cosign:$PATH" KIT_TEST_COSIGN=1 python3 -m unittest discover -s t
 
 Repeat the [signing checks](docs/validation.md#signing-checks) with real candidates.
 
+The model registry tests start temporary servers on the loopback interface and
+use synthetic data. They need no registry account or SDK. Keep tokens, real
+weights, private pin files and signed download URLs out of the fixtures.
+For changes to registry behavior, repeat the [registry checks](docs/validation.md#registry-checks).
+
 For changes to tag handling or uploads, run the focused tests on Linux.
 
 ```bash

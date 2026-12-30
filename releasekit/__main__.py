@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,17 +12,27 @@ from zipfile import BadZipFile
 
 from . import provenance
 from .bundle import build, verify
-from .core import (SEVERITIES, digest, encode, exception_expiry, identity, load_project,
-                   read, require, start_evidence)
-from .scanners import check_review_evidence, discover, monitor, review
-from .sources import assemble, export_component, fetch_sources, repository_slug
+from .core import (DIGEST, SEVERITIES, digest, encode, exception_expiry, identity, load_project,
+                   read, require, start_evidence, validate_manifest)
+from .pins import PREFIX as PIN_PREFIX
+from .pins import check_claim, pin_id, read_pin, weight_format
+from .scanners import check_pin, check_review_evidence, discover, monitor, review
+from .sources import (assemble, committed_project, export_component, fetch_sources,
+                      repository_slug)
+
+SECRETS = {"COSIGN_PASSWORD", "HF_TOKEN", "MLFLOW_TRACKING_TOKEN"}
+
+
+def git_environment():
+    # Git can start configured helpers, so keep the kit's secrets out of its environment.
+    env = {key: value for key, value in os.environ.items() if key not in SECRETS}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return env
 
 
 def git(directory, *args):
-    # Git can start configured helpers, so keep the signing password out of its environment.
-    env = {key: value for key, value in os.environ.items() if key != "COSIGN_PASSWORD"}
-    env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    return subprocess.check_output(["git", "-C", str(directory), *args], env=env, text=True).strip()
+    return subprocess.check_output(["git", "-C", str(directory), *args],
+                                   env=git_environment(), text=True).strip()
 
 
 def warn(message):
@@ -56,6 +67,23 @@ def pinned_inputs(config, source_map):
             "product inputs changed after assembly")
 
 
+def private_pins(command, project, manifest, store):
+    pinned = [c for c in manifest["components"] if pin_id(c)]
+    if not pinned or command not in ("check", "scan", "candidate"):
+        return {}
+    if store is None:
+        require(command != "candidate", "supply --pins or KIT_PINS with the private registry pins")
+        warn("Private registry pins were not checked. Supply --pins or KIT_PINS.")
+        return {}
+    return {f"{c['id']}.pin.json": check_pin(store / "pins" / f"{pin_id(c)}.json", c, project, store)
+            for c in pinned}
+
+
+def unchanged(path, data, name):
+    require(not path.is_symlink() and path.is_file() and path.read_bytes() == data,
+            f"private {name} changed")
+
+
 def check_plan_pin(source_map):
     approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
     if approved:
@@ -76,10 +104,11 @@ def attestation(args, config, project, loaded, source_map):
 
     def inspect():
         commit = source(config, manifest, verify_only=verify_only)
-        require(load_project(project, verify_only=verify_only) == loaded, "inputs changed after loading")
+        require(load_project(project, verify_only=verify_only, pins=args.pins) == loaded,
+                "inputs changed after loading")
         if source_map:
             pinned_inputs(config, source_map)
-        checksum = verify(archive, project, manifest, "candidate")
+        checksum = verify(archive, project, manifest, "candidate", args.pins)
         release = provenance.describe(project, manifest, commit, checksum, source_map)
         require(archive.name == release.archive, f"expected an archive named {release.archive}")
         return release
@@ -96,7 +125,7 @@ def attestation(args, config, project, loaded, source_map):
     require(not bundle.exists() and not bundle.is_symlink(), f"{bundle} already exists")
     release = inspect()
     run = provenance.check_receipt(release, args.evidence, repository, builder)
-    check_review_evidence(manifest, args.evidence)
+    check_review_evidence(project, manifest, args.evidence, args.pins)
     statement = provenance.statement(release, repository, builder, run)
     signed = cosign.sign(archive, statement, args.key, args.public_key)
     require(inspect() == release, "release changed while signing")
@@ -116,6 +145,8 @@ def arguments(argv):
                         help="product sources.json for multi-repository mode")
     parser.add_argument("--repos", type=Path, default=os.getenv("KIT_REPOS") or None,
                         help="directory of pinned component clones")
+    parser.add_argument("--pins", type=Path, default=os.getenv("KIT_PINS") or None,
+                        help="private store of registry pins and model bytes")
     parser.add_argument("--out", type=Path, default="out")
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {
@@ -138,6 +169,26 @@ def arguments(argv):
     export.add_argument("--dest", type=Path, required=True)
     fetch = sub.add_parser("fetch-sources", help="fetch public GitHub commits into a fresh directory")
     fetch.add_argument("--dest", type=Path, required=True)
+    pin = sub.add_parser(
+        "pin-model", help="download one registry model file and propose its pin for review",
+        description="Contact Hugging Face or the MLflow server in MLFLOW_TRACKING_URI, store one weight "
+                    "file and its private pin under --pins, and update release.json for review. A pin "
+                    "fixes the bytes. It does not show that the model is safe, licensed or approved. "
+                    "Nothing is committed to Git.")
+    pin.add_argument("component", help="model component ID in the single project")
+    pin.add_argument("reference", help="hf://OWNER/NAME@REVISION, models:/NAME/VERSION or "
+                                       "models:/NAME@ALIAS, recorded as a fixed commit or version")
+    pin.add_argument("--file", required=True, metavar="PATH", help="weight file path in the registry")
+    pin.add_argument("--sha256", metavar="DIGEST",
+                     help="require this weight digest, obtained from a source other than the registry")
+    restore = sub.add_parser(
+        "fetch-models", help="restore reviewed registry model files into the private store",
+        description="Check every selected component, then download the pinned weight files missing from "
+                    "--pins. Only bytes that match the reviewed pins are kept. This grants no approval.")
+    for command in (pin, restore):
+        command.add_argument("--auth", action="store_true",
+                             help="send HF_TOKEN to Hugging Face or MLFLOW_TRACKING_TOKEN to MLflow, "
+                                  "whichever the model uses (default: ignore both)")
     check = sub.add_parser("verify", help="compare a ZIP with the trusted local project")
     check.add_argument("archive", type=Path)
     check.add_argument("--demo", action="store_true")
@@ -162,12 +213,14 @@ def process(args, project, source_map=None):
     output = args.out / command
     config = args.sources or project / "release.json"
     verify_only = command in ("verify", "verify-attestation")
-    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only)
+    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only,
+                                    pins=args.pins)
     if verify_only and policy["exceptions"]:
         today, expired = exception_expiry(policy)
         if expired:
             noun = "exception" if expired == 1 else "exceptions"
             warn(f"{expired} expired policy {noun} as of {today} UTC. Review before reuse.")
+    pin_files = private_pins(command, project, manifest, args.pins)
     if command == "lock":
         require(not config.is_symlink(), "refusing to write through a link")
         config.write_bytes((json.dumps(manifest, indent=2) + "\n").encode())
@@ -179,7 +232,7 @@ def process(args, project, source_map=None):
         print("Local inventory matches. Vulnerabilities have not been scanned.")
         return
     if command == "verify":
-        value = verify(args.archive, project, manifest, "demo" if args.demo else "candidate")
+        value = verify(args.archive, project, manifest, "demo" if args.demo else "candidate", args.pins)
         print("Verified members against the selected inventory. ZIP SHA-256", value)
         return
     if command in ("attest", "verify-attestation"):
@@ -197,15 +250,15 @@ def process(args, project, source_map=None):
     output.mkdir(parents=True)
     private = output / "private"
     if command in ("scan", "candidate"):
-        review(project, manifest, policy, private, source_map=source_map)
-        require(load_project(project) == (manifest, policy), "inputs changed during scan")
+        review(project, manifest, policy, private, source_map=source_map, pin_files=pin_files)
+        require(load_project(project, pins=args.pins) == (manifest, policy), "inputs changed during scan")
     elif source_map:
         start_evidence(private, source_map)
     if source_map:
         pinned_inputs(config, source_map)
-        recorded = private / "source-map.json"
-        require(not recorded.is_symlink() and recorded.is_file() and
-                recorded.read_bytes() == encode(source_map), "private source map changed")
+        unchanged(private / "source-map.json", encode(source_map), "source map")
+    for name, data in pin_files.items():
+        unchanged(private / name, data, name)
     if command == "scan":
         print("Live scan passed policy. Human review still required.")
         return
@@ -215,13 +268,87 @@ def process(args, project, source_map=None):
         print("DEMO ONLY. No scanner ran. Do not publish.")
     with tempfile.TemporaryDirectory(dir=output) as temp:
         staging = Path(temp) / "bundle"
-        path, checksum = build(staging, project, manifest, command)
+        path, checksum = build(staging, project, manifest, command, args.pins)
         if command == "candidate":
             release = provenance.describe(project, manifest, commit, checksum, source_map)
             receipt = provenance.make_receipt(release, private, approved)
             (private / "receipt.json").write_bytes(encode(receipt))
         staging.rename(output / "bundle")
     print(output / "bundle" / path.name, checksum)
+
+
+def declared_components(args):
+    if args.sources:
+        checksum = digest(args.sources)
+        check_plan_pin({"sources_sha256": checksum})
+        manifest, policy = committed_project(args.sources, args.repos)
+        require(digest(args.sources) == checksum, "sources.json changed while reading it")
+    else:
+        require(not args.repos, "--repos requires --sources")
+        manifest, policy = read(args.project / "release.json"), read(args.project / "policy.json")
+    return validate_manifest(manifest, policy, allow_expired=True)
+
+
+def warn_if_committable(store, files):
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(store), "-c", "core.fsmonitor=false", "check-ignore", "--stdin"],
+            input="".join(path + "\n" for path in files), text=True,
+            env=git_environment() | {"GIT_NO_LAZY_FETCH": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode in (0, 1) and set(result.stdout.splitlines()) != files:
+        warn("This Git checkout can include private pins or weights in a commit. "
+             "Only commit the store if all repository readers may see both.")
+
+
+def propose_pin(args):
+    require(args.pins, "choose a private store with --pins or KIT_PINS")
+    require(not args.sources, "pin a model in its own single project")
+    require(args.sha256 is None or re.fullmatch(DIGEST, args.sha256),
+            "--sha256 expects 64 lowercase hex characters")
+    weight_format(args.file)
+    component = declared_components(args).get(args.component)
+    require(component and component["type"] == "machine-learning-model", "unknown model component")
+    from .registry import pin_model
+    pin, revision = pin_model(args.project, component["id"], args.reference, args.file, args.pins,
+                              sha256=args.sha256, auth=args.auth)
+    warn_if_committable(args.pins, {f"pins/{revision.removeprefix(PIN_PREFIX)}.json",
+                                     "blobs/" + pin["sha256"]})
+    print(component["id"], revision)
+    print("Weights", pin["size"], "bytes, SHA-256", pin["sha256"])
+    if pin["digest_basis"] == "first-download":
+        warn("No independent digest vouches for these weights. The pin trusts this first download. "
+             "Confirm the SHA-256 with the publisher.")
+    if not check_claim(pin["license"], component["license"]):
+        warn(f"The registry states no usable license. Confirm {component['license']} with the publisher.")
+    print("PENDING REVIEW. Review the release.json diff and the private pin before committing.")
+
+
+def restore_models(args):
+    require(args.pins, "choose a private store with --pins or KIT_PINS")
+    components = declared_components(args)
+    if args.sources:
+        require(not args.pins.resolve().is_relative_to(args.repos.resolve()),
+                "keep the pin store outside the component clones")
+    else:
+        require(not args.pins.resolve().is_relative_to((args.project / "payload").resolve()),
+                "keep the pin store outside the payload")
+    models = [c for c in components.values() if pin_id(c)]
+    require(models, "no registry-pinned model in the selected project")
+    files = set()
+    for c in models:
+        name = f"pins/{pin_id(c)}.json"
+        pin, _ = read_pin(args.pins / name, c)
+        files.update((name, "blobs/" + pin["sha256"]))
+    warn_if_committable(args.pins, files)
+    from .registry import fetch_model
+    for c in models:
+        restored = fetch_model(c, args.pins, auth=args.auth)
+        print(c["id"], "restored and verified" if restored else "already present and verified")
+    print("Stored weights match their pins. Run check to validate the payload. "
+          "This is not a release approval.")
 
 
 def cli(argv=None):
@@ -246,19 +373,25 @@ def cli(argv=None):
             message = "No supported releases enrolled. No historical releases scanned."
             require(not args.require_enrolled, message)
             warn(message)
+    elif command == "pin-model":
+        propose_pin(args)
+    elif command == "fetch-models":
+        restore_models(args)
     elif command == "fetch-sources":
         require(args.sources, "select a product with --sources")
         fetch_sources(args.sources, args.dest)
         print("Fetched pinned public commits into", args.dest)
     elif command == "export-component":
         require(not args.sources, "export from a single project")
-        export_component(args.project, args.component, args.dest)
+        omitted = export_component(args.project, args.component, args.dest, args.pins)
         print("Review exported files and descriptor in", args.dest)
+        if omitted:
+            print("Registry weights stay out of the export:", omitted.name)
     elif args.sources:
         require(command != "lock", "change component hashes in the source repository")
         with tempfile.TemporaryDirectory() as folder:
             staging = Path(folder)
-            source_map = assemble(args.sources, args.repos, staging)
+            source_map = assemble(args.sources, args.repos, staging, args.pins)
             process(args, staging, source_map)
     else:
         require(not args.repos, "--repos requires --sources")

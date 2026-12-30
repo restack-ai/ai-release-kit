@@ -21,6 +21,9 @@ jobs:
       # For a release assembled from multiple public repositories, replace
       # the project line with the following input.
       # sources: product/sources.json
+      # For registry-pinned models, commit the reviewed store and set its path.
+      # Everyone who can read this repository can read the pins and weights.
+      # model_pins: model-store
 
   handoff:
     needs: assurance

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- [Pin a model](docs/registry.md) from Hugging Face Hub or MLflow Model Registry. `pin-model` resolves a commit or numbered version and downloads one weight file for review. A reviewer can supply an independent SHA-256. The kit warns when an MLflow pin trusts the first download.
+- `fetch-models` restores missing weights for a project or a reviewed multi-repository plan. It checks origin, size and SHA-256. A complete store works offline. Existing release commands need no registry connection or client SDK.
+- The new [private model store](docs/registry.md#settings-and-stored-files) keeps registry details out of generated public metadata. The ZIP contains the weights. The SBOM records their SHA-256 and the private pin digest. Keep the exact pin file for review and signing.
+- Both [assurance workflows](docs/github.md#supply-registry-pinned-models) accept a caller-relative `model_pins` directory. Calls without registry models need no change. The workflows use no registry credentials.
+- Use the kit version that built an archive to verify it. SBOMs identify the kit version, so 0.4.0 produces different ZIP digests from 0.3.0. The release and source plan formats are unchanged. The `pin-sha256:` revision prefix now selects registry-backed models.
+
 ## 0.3.0
 
 - [Private provenance](docs/provenance.md) adds `attest` and `verify-attestation`. A local key signs an in-toto statement with SLSA v1 provenance for one candidate ZIP. Cosign v3.1.7 runs offline. The signature file stays separate from the distribution.

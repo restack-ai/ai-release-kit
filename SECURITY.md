@@ -31,6 +31,16 @@ For [private provenance](docs/provenance.md), apply these rules.
 
 [GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) rely on GitHub's identity and signing service instead of your key. For a public repository, the ZIP name, digest, repository names, workflow paths, tag and commit enter a permanent public log. Deleting the attestation does not remove that entry. Approve this disclosure before the first test tag.
 
+## Model registry access
+
+Only `pin-model` and `fetch-models` contact a [model registry](docs/registry.md). Run them on a trusted machine. The supplied workflows accept no registry token.
+
+- The kit sends a token only when you pass `--auth`. It sends `HF_TOKEN` to `huggingface.co` and drops it before a download redirect to another host. It sends `MLFLOW_TRACKING_TOKEN` to the server in `MLFLOW_TRACKING_URI`. Use a read-only token limited to the models you need. Verify the tracking server before `pin-model`. On a later download, `fetch-models` checks the tracking server digest in the reviewed pin before its first request for that model.
+- Treat the pin file as private. It names the model, version, file path, size, digest and license claim. For MLflow it can also hold a run or model ID. The file omits tokens and the tracking server address, but anyone with the file can check a suspected address against `tracking_sha256`. Limit access even when you keep the store in a private repository.
+- Expect the `pin-sha256:` value in `model.revision`, the weight file name and the weight SHA-256 to become public in the SBOM. A random value in the pin file stops readers from testing guesses against the pin ID. The weight SHA-256 can still match a copy published elsewhere.
+- The candidate ZIP contains the weights. Confirm that everyone who can download it may receive the model.
+- A matching pin identifies the bytes. Review the publisher, license, safety and approval separately. If the pin says `first-download`, confirm the SHA-256 with the publisher through another channel.
+
 ## Cross-repository inputs
 
 Admit only approved public source repositories to the product plan. Keep sensitive

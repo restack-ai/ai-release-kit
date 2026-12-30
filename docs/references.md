@@ -17,6 +17,10 @@
 | [Reusable workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) | Share the release checks with a pinned caller |
 | [GitHub Actions job context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context) | Identify the kit revision independently of the calling repository |
 | [Git tree inspection](https://git-scm.com/docs/git-ls-tree) and [Git object access](https://git-scm.com/docs/git-cat-file) | Read selected files at the pinned revision |
+| [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html) | Resolve a registered model version or alias for a [registry pin](registry.md) |
+| [MLflow tracking server](https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/) | Serve model files through the artifact proxy that the kit requires |
+| [Hugging Face Hub API](https://huggingface.co/docs/hub/api) | Resolve a model revision to a full commit and read its file metadata |
+| [Hugging Face access tokens](https://huggingface.co/docs/hub/security-tokens) | Create a read-only token for `--auth` |
 | [SPDX License List](https://spdx.org/licenses/) | Identify approved license IDs |
 
 The kit is an engineering starting point. Each adopting project chooses its release requirements, risk decisions, notification process and retention periods.

@@ -5,6 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import __version__
 from .core import digest, encode, require, sha
+from .pins import weight_path
 
 BOM_NAME = "sbom.cdx.json"
 
@@ -67,13 +68,25 @@ def expected(manifest, mode):
     return entries, {BOM_NAME: bom, "SHA256SUMS": sums}
 
 
-def verify(path, project, manifest, mode):
+def payload_paths(project, manifest, pins):
+    paths = {}
+    for c in manifest["components"]:
+        folder = project / "payload" / c["id"]
+        found = {name: folder / name for name in c["files"]}
+        if "model" in c:
+            found[c["model"]["weights"]] = weight_path(folder, c, pins)
+        paths.update((f"payload/{c['id']}/{name}", path) for name, path in found.items())
+    return paths
+
+
+def verify(path, project, manifest, mode, pins=None):
     entries, generated = expected(manifest, mode)
+    paths = payload_paths(project, manifest, pins)
     with ZipFile(path) as bundle:
         require(sorted(bundle.namelist()) == sorted(entries), "missing, duplicate or extra ZIP entry")
         for info in bundle.infolist():
             key = info.filename
-            size = len(generated[key]) if key in generated else (project / key).stat().st_size
+            size = len(generated[key]) if key in generated else paths[key].stat().st_size
             require(info.file_size == size and info.orig_filename == key and
                     (info.external_attr >> 16) & 0o170000 in (0, 0o100000),
                     f"invalid ZIP member: {key}")
@@ -83,9 +96,10 @@ def verify(path, project, manifest, mode):
     return digest(path)
 
 
-def build(dest, project, manifest, mode):
+def build(dest, project, manifest, mode, pins=None):
     require(mode in {"demo", "candidate"}, "invalid build mode")
     entries, generated = expected(manifest, mode)
+    paths = payload_paths(project, manifest, pins)
     dest.mkdir(parents=True, exist_ok=False)
     name = f"{manifest['name']}-{manifest['version']}-{mode}.zip"
     path = dest / name
@@ -98,9 +112,9 @@ def build(dest, project, manifest, mode):
             if key in generated:
                 bundle.writestr(info, generated[key])
             else:
-                with (project / key).open("rb") as src, bundle.open(info, "w", force_zip64=True) as dst:
+                with paths[key].open("rb") as src, bundle.open(info, "w", force_zip64=True) as dst:
                     shutil.copyfileobj(src, dst, length=1024 * 1024)
-    checksum = verify(path, project, manifest, mode)
+    checksum = verify(path, project, manifest, mode, pins)
     (dest / (name + ".sha256")).write_bytes(f"{checksum}  {name}\n".encode())
     (dest / BOM_NAME).write_bytes(generated[BOM_NAME])
     return path, checksum

@@ -19,3 +19,5 @@ jobs:
     with:
       project: project
       # sources: product/sources.json
+      # Use the same model_pins value as caller.yml for registry-pinned models.
+      # model_pins: model-store

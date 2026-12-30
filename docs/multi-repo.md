@@ -73,7 +73,7 @@ Commit a product plan and a sibling [policy.json](../examples/linear/policy.json
 | Path | A source directory relative to the commit root. Use `.` for the root. Multiple components may use different paths in the same repository. |
 | Review | A public-safe reference to the decision for that component. The CLI requires a nonempty value. The maintainer checks its authenticity and scope. |
 
-An application can depend on a model in another repository. Every referenced component must be selected. If multiple repositories contribute to a single binary, build it first in a trusted build job. Export that final binary as one component and retain all build input commits in a provenance record. This version does not build arbitrary source trees, merge supplier SBOMs or download external weights.
+An application can depend on a model in another repository. Every referenced component must be selected. If multiple repositories contribute to a single binary, build it first in a trusted build job. Export that final binary as one component and retain all build input commits in a provenance record. This version does not build arbitrary source trees or merge supplier SBOMs. A model component can [use weights from a registry](#use-registry-pinned-models).
 
 ## 3. Assemble by commit
 
@@ -101,6 +101,25 @@ python3 -P -m releasekit candidate
 python3 -P -m releasekit verify out/candidate/bundle/*.zip
 ```
 
+### Use registry-pinned models
+
+Pin each model in its own single project, because `pin-model` rejects `--sources`. The [registry guide](registry.md) covers that step.
+
+1. The model maintainer reviews the pin and runs `export-component` with `--pins STORE` before the command name. The export leaves out the weights. Its descriptor keeps their SHA-256 and the pin ID.
+2. The model maintainer commits the descriptor, card and notices to the component repository, then sends the pin file to the product maintainer through a private channel.
+3. The product maintainer puts the pin files for all components in one store, under `pins/`. Keep the original file names. Keep the store outside the component clones. Use an ignored directory or a location outside the product checkout, unless you [commit it for GitHub Actions](github.md#supply-registry-pinned-models).
+4. With `KIT_SOURCES` and `KIT_REPOS` set as above, the product maintainer restores the weights and checks the release.
+
+```bash
+export KIT_PINS=/absolute/path/to/model-store
+python3 -P -m releasekit fetch-models
+python3 -P -m releasekit check
+```
+
+`fetch-models` reads the descriptors at the commits in the plan and checks every pin before its first request. It also checks `KIT_APPROVED_SOURCES_SHA256` when set. It contacts a registry only for weights missing from `blobs/`. For an offline machine, copy the complete store there and skip `fetch-models`.
+
+Component repositories fetched by `fetch-sources` are public, so the card, weight SHA-256 and pin ID are public too. The pin file and weights stay in the store until you commit or release them.
+
 ### Pin a reviewed plan
 
 After reviewing the exact `sources.json` bytes and the linked decisions, record the lowercase SHA-256 in a separate, access-controlled location. Use `sha256sum product/sources.json` on the reviewer's trusted checkout. Supply the saved value as `KIT_APPROVED_SOURCES_SHA256` in the local candidate environment or as a GitHub Actions variable in the caller repository. Do not calculate this value from the candidate checkout during the job.
@@ -116,6 +135,7 @@ For [private provenance](provenance.md#sign-a-real-release), give the same indep
 | `candidate/bundle/` | Users after approval | Release ZIP, ZIP checksum and standalone public SBOM |
 | `candidate/private/source-map.json` | Release team | Source commits, paths, review references, descriptor hashes and file-set digests |
 | `candidate/private/receipt.json` | Release team | Product commit, version, plan hash, source map hash, scan review digest and ZIP hash |
+| `candidate/private/COMPONENT_ID.pin.json` | Release team | Exact copy of the private pin file for each registry-pinned model |
 | `candidate/private/` | Component and security reviewers | Native scanner output, normalized package lists and policy decisions |
 
 After assembly and the candidate's tag and plan checks, the kit saves the source map before starting the scanners. A blocked scan can leave a map and partial reports. A map alone proves neither a successful scan nor approval. A changed map stops packaging. The demo also writes `demo/private/source-map.json` for inspection and has no scan receipt.
@@ -126,4 +146,4 @@ The candidate receipt records a pending human decision. Configure [encrypted evi
 
 An origin URL can be edited locally. A commit pin protects selection of the reviewed content but does not establish publisher identity or prove that a review took place. Verify source ownership, signatures and reviewer authority separately. Protect the product plan, workflow, kit revision, support index and policy through repository rules.
 
-Git symlinks, submodules within the payload and Git LFS pointer files are rejected. The example handles modest Git-tracked deliverables. Each fetch can download the complete tree at its selected commit. Keep large model weights, protected datasets and OCI artifacts in approved stores. Extend the staging adapter to verify their immutable digests and access controls before use. Do not add production credentials to public pull-request jobs.
+Git symlinks, submodules within the payload and Git LFS pointer files are rejected. The example handles modest Git-tracked deliverables. Each fetch can download the complete tree at its selected commit. Use a [registry pin](#use-registry-pinned-models) to keep a single large weight file out of Git. Keep protected datasets and OCI artifacts in approved stores. Extend the staging adapter to verify their immutable digests and access controls before use. Do not add production credentials to public pull-request jobs.
