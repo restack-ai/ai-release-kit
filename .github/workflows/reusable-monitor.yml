@@ -11,6 +11,10 @@ on:
         description: Multi-repository sources file in the caller, supersedes project
         type: string
         default: ''
+      require_enrolled:
+        description: Fail the job when the support index is empty
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ jobs:
           KIT_PROJECT: ${{ inputs.project }}
           KIT_SOURCES: ${{ inputs.sources }}
           KIT_GRYPE: ${{ runner.temp }}/scanners/grype
+          REQUIRE_ENROLLED: ${{ inputs.require_enrolled }}
           PYTHONPATH: ${{ github.workspace }}/kit
         run: |
           python -I - <<'PY'
@@ -69,4 +74,8 @@ jobs:
               if item.is_symlink() or not item.resolve(strict=True).is_relative_to(Path.cwd()):
                   raise SystemExit('Expected an input inside the caller checkout')
           PY
-          python -P -m releasekit --out "$RUNNER_TEMP/result" monitor
+          options=()
+          if [[ "$REQUIRE_ENROLLED" == true ]]; then
+            options+=(--require-enrolled)
+          fi
+          python -P -m releasekit --out "$RUNNER_TEMP/result" monitor "${options[@]}"

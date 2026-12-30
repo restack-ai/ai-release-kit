@@ -229,6 +229,10 @@ class KitTest(unittest.TestCase):
             path.write_text("{}")
             with self.assertRaises(GateError):
                 monitor(self.root, self.root / "two", "High")
+        summary = read(self.root / "two/summary.json")
+        self.assertEqual(summary["failures"], {"v1.cdx.json": "support digest mismatch"})
+        self.assertEqual(summary["releases"], read(index))
+        self.assertFalse((self.root / "two/v1.cdx.json.grype.json").exists())
 
     def test_tagged_candidate(self):
         if not shutil.which("git"):

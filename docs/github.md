@@ -10,6 +10,7 @@
 | --- | --- |
 | `with.project` | Project path relative to the caller checkout. The reusable workflow defaults to `project`. |
 | `with.sources` | Optional path to a [multi-repository release definition](multi-repo.md) in the caller checkout. A nonempty value selects this mode, with the product policy beside that file. |
+| `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
 | `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push. Empty for other events. Use only from a downstream job that declares `needs: assurance`. |
 
 Pass the settings as workflow inputs. The caller's workflow-level environment variables do not propagate to reusable workflows. A nonempty, literal `sources` input keeps a missing variable from silently selecting the single-project example. Prefer this in production. The `uses` reference must be a literal. Check both repositories’ Actions settings for access to the referenced workflows and Actions. The caller's repository token grants read-only contents access. The shared kit must be publicly readable for the cross-repository checkout in this example.
@@ -48,9 +49,9 @@ A candidate can be downloaded by users who have access to the workflow run. Only
 
 The [local schedule](../.github/workflows/monitor.yml) calls [reusable monitoring](../.github/workflows/reusable-monitor.yml) independently of assurance. When using a central kit, copy [the monitoring caller](../templates/caller-monitor.yml) to `.github/workflows/monitor.yml` in the consumer. Use the same reviewed kit repository, full commit SHA and `project` or `sources` input as the assurance caller. Commit the schedule to the consumer’s default branch.
 
-Keep `supported/index.json` and the published `*.cdx.json` files in that consumer’s `supported/` directory. Start the index with `{}` and follow the [enrollment steps](../supported/README.md) after publication. Run monitoring manually to confirm the expected releases are enrolled. An empty index reports that zero releases were scanned.
+Keep `supported/index.json` and the published `*.cdx.json` files in that consumer’s `supported/` directory. Start the index with `{}` and follow the [enrollment steps](../supported/README.md) after publication. Run monitoring manually to confirm the expected releases are enrolled. An empty index emits a warning. After the first enrollment, set the caller repository variable `KIT_REQUIRE_ENROLLED` to `true` for the supplied callers. Custom callers can set `with.require_enrolled` directly.
 
-Monitoring reads `policy.json` from the selected project or beside the selected sources file. It runs Grype on published inventories without fetching component repositories. A failure requires triage by a maintainer. The job leaves detailed reports in temporary runner storage and does not open a public issue.
+Monitoring reads `policy.json` from the selected project or beside the selected sources file. It runs Grype on published inventories without fetching component repositories. A nonempty run records the threshold, enrolled digests and per-file failures in `summary.json`. A maintainer must triage failures. The job does not open a public issue.
 
 ## Local release rehearsal
 

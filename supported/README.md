@@ -1,6 +1,6 @@
 # Supported public releases
 
-The initial index is empty. The weekly job reports that no historical release was scanned until you enroll one. Keep an independent record of the support window and the security contact. Do not enroll private SBOMs in a public repository.
+The initial index is empty. Until you enroll a release, the weekly job warns that it scanned no releases. After the first enrollment, set the caller repository variable `KIT_REQUIRE_ENROLLED` to `true` to fail on an empty index. A custom monitoring caller can pass `require_enrolled: true`. Keep an independent record of the support window and the security contact. Do not enroll private SBOMs in a public repository.
 
 After publishing a reviewed candidate, copy its exact public SBOM here under a unique filename and add its SHA-256 to `index.json`. The following example runs at the repository root in a separate PR. Change the destination filename for each release.
 
@@ -20,7 +20,7 @@ target.write_bytes(data)
 items[target.name] = hashlib.sha256(data).hexdigest()
 index.write_text(json.dumps(items, indent=2, sort_keys=True) + "\n")
 PY
-python3 -m releasekit monitor
+python3 -m releasekit monitor --require-enrolled
 ```
 
 Review the digest against the publication record. The current severity threshold applies. Prior exceptions do not carry over. For a failure, inspect the private local reports, evaluate exposure and contact the security reviewer. The recheck uses published package identifiers and may miss matches available from native scanner metadata. Rescan the original binaries and retained native reports for high-risk investigations.

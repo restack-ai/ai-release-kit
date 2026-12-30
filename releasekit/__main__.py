@@ -60,10 +60,12 @@ def arguments(argv):
         "demo": "assemble a demo ZIP without a vulnerability scan",
         "scan": "run live inventory and vulnerability checks",
         "candidate": "gate a clean tagged checkout and build a review bundle",
-        "monitor": "rescan enrolled public release SBOMs",
     }
     for name, description in commands.items():
         sub.add_parser(name, help=description)
+    recheck = sub.add_parser("monitor", help="rescan enrolled public release SBOMs")
+    recheck.add_argument("--require-enrolled", action="store_true",
+                         help="fail if the support index is empty")
     inspect = sub.add_parser("inventory", help="propose packages for an unreviewed build")
     inspect.add_argument("target", type=Path)
     inspect.add_argument("--archive", action="store_true", help="inspect a Docker archive")
@@ -162,7 +164,10 @@ def cli(argv=None):
             require(args.sources.is_file(), "missing sources file")
         policy = read(folder / "policy.json")
         require(policy["block_at"] in SEVERITIES, "invalid monitor threshold")
-        monitor(Path("supported"), output, policy["block_at"])
+        if monitor(Path("supported"), output, policy["block_at"]) == 0:
+            message = "No supported releases enrolled. No historical releases scanned."
+            require(not args.require_enrolled, message)
+            warn(message)
     elif command == "fetch-sources":
         require(args.sources, "select a product with --sources")
         fetch_sources(args.sources, args.dest)

@@ -144,10 +144,9 @@ def monitor(folder, evidence, threshold):
     require(isinstance(index, dict), "expected a filename to digest mapping")
     require(set(index) == {p.name for p in folder.glob("*.cdx.json")}, "support index mismatch")
     if not index:
-        print("No supported releases enrolled. No historical releases scanned.")
-        return
+        return 0
     evidence.mkdir(parents=True, exist_ok=False)
-    failures = []
+    failures = {}
     for name, expected in sorted(index.items()):
         path = folder / name
         try:
@@ -163,5 +162,9 @@ def monitor(folder, evidence, threshold):
             print(f"{name}: reviewed {len(rows)} findings")
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
             print(f"{name}: {err}")
-            failures.append(name)
+            failures[name] = str(err)
+    (evidence / "summary.json").write_bytes(encode({
+        "block_at": threshold, "releases": index, "failures": failures,
+    }))
     require(not failures, f"follow up on {len(failures)} supported release(s)")
+    return len(index)

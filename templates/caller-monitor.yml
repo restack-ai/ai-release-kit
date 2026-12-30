@@ -14,6 +14,7 @@ jobs:
   monitor:
     uses: YOUR-ORG/ai-release-kit/.github/workflows/reusable-monitor.yml@REPLACE_WITH_REVIEWED_COMMIT_SHA
     with:
+      require_enrolled: ${{ fromJSON(vars.KIT_REQUIRE_ENROLLED || 'false') }}
       project: project
       # For multiple repositories, replace the project line with the following input.
       # sources: product/sources.json

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,6 +37,30 @@ class AdoptionTest(unittest.TestCase):
             cli(self.args + ["inventory", str(location)])
         self.assertEqual(read(self.root / "output/inventory/packages.json"),
                          manifest["components"][0]["packages"])
+
+    def test_empty_monitor_warns_and_can_be_required(self):
+        folder = self.root / "supported"
+        folder.mkdir()
+        (folder / "index.json").write_text("{}")
+        log = io.StringIO()
+        with chdir(self.root), patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}), \
+             redirect_stderr(log), redirect_stdout(log):
+            cli(self.args + ["monitor"])
+            self.assertIn("::warning::No supported releases enrolled", log.getvalue())
+            with self.assertRaisesRegex(GateError, "No supported releases enrolled"):
+                cli(self.args + ["monitor", "--require-enrolled"])
+        self.assertFalse((self.root / "output/monitor").exists())
+
+    def test_required_monitor_scans_enrolled_release(self):
+        folder = self.root / "supported"
+        folder.mkdir()
+        bom = folder / "release.cdx.json"
+        bom.write_bytes(encode(make_bom(load_project(self.project)[0], "candidate")))
+        (folder / "index.json").write_bytes(encode({bom.name: digest(bom)}))
+        with chdir(self.root), redirect_stdout(io.StringIO()), \
+             patch("releasekit.scanners.run_json", side_effect=fake_tools):
+            cli(self.args + ["monitor", "--require-enrolled"])
+        self.assertEqual(read(self.root / "output/monitor/release.cdx.json.review.json"), [])
 
     def test_lock_requires_review(self):
         path = self.project / "payload/model/weights.json"
