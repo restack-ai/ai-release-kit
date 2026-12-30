@@ -382,13 +382,13 @@ def write_dashboard(evidence, output, vex_path):
     block_at, releases = read_snapshot(evidence)
     vex, draft, reviewed = assess(releases, vex_path, as_of)
     report = {"schema": 1, "as_of": utc(as_of), "block_at": block_at, "vex": vex, "releases": releases}
-    files = {"report.json": encode(report), "dashboard.html": render(report)}
+    files = {"report.json": encode(report, ensure_ascii=False), "dashboard.html": render(report)}
     if draft:
-        files["draft.openvex.json"] = encode(draft)
+        files["draft.openvex.json"] = encode(draft, ensure_ascii=False)
         if any(r["result"] == "error" for r in releases):
             print("The draft omits unchecked releases. Restore coverage before replacing a review.")
     if reviewed:
-        files["reviewed.openvex.json"] = encode(reviewed)
+        files["reviewed.openvex.json"] = encode(reviewed, ensure_ascii=False)
     # Only monitor reports beside its own evidence. Any other destination must be new.
     output.mkdir(parents=True, exist_ok=output == evidence, mode=0o700)
     for name, data in files.items():

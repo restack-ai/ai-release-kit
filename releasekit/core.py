@@ -37,8 +37,9 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
 
 
-def encode(obj):
-    return (json.dumps(obj, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
+def encode(obj, *, ensure_ascii=True):
+    text = json.dumps(obj, sort_keys=True, indent=2, allow_nan=False, ensure_ascii=ensure_ascii)
+    return (text + "\n").encode()
 
 
 def start_evidence(folder, source_map, pin_files=None):

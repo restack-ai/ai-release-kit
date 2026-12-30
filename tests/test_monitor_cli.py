@@ -239,6 +239,19 @@ class MonitorCliTest(unittest.TestCase):
                     self.assertEqual(self.written(self.caller / out / command),
                                      {"report.json", "dashboard.html"} | extra)
 
+    def test_review_notes_remain_readable_in_the_next_draft(self):
+        evidence = self.archive({"low": scan(match("Low"), match("Low", "TEST-2"))})
+        review = approve(read(evidence / "draft.openvex.json"))
+        review["statements"].pop()
+        review["author"] = "제품 보안팀"
+        note = "배포된 파일에서 해당 코드 경로를 확인했습니다."
+        review["statements"][0]["status_notes"] = note
+        self.kit("dashboard", evidence, "--vex", self.review_file(review))
+        output = self.caller / "out/dashboard"
+        for name in ("draft.openvex.json", "reviewed.openvex.json", "report.json"):
+            self.assertIn(note, (output / name).read_text(encoding="utf-8"), name)
+        self.assertEqual(read(output / "reviewed.openvex.json"), review)
+
     def test_dashboard_destination_and_evidence_checks(self):
         evidence = self.archive({"clean": scan()})
         before = {p.name for p in evidence.iterdir()}
