@@ -31,8 +31,10 @@ def weight_format(path):
         segment(part)
     suffix = PurePosixPath(path).suffix.removeprefix(".")
     require(suffix in FORMATS, "unsupported weight format")
-    require(not path.endswith(".index.json") and not re.search(r"-[0-9]+-of-[0-9]+\.[^.]+$", path),
-            "select one complete weight file, not a shard or index")
+    name = PurePosixPath(path).name.casefold()
+    index = suffix == "json" and re.search(r"(?:^|[._-])index\.", name)
+    shard = re.search(r"[0-9]+[-_]of[-_][0-9]+", name)
+    require(not index and not shard, "select one complete weight file, not a shard or index")
     return suffix
 
 

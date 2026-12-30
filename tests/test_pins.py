@@ -7,7 +7,7 @@ from pathlib import Path
 
 from releasekit.core import GateError, encode, files_under, load_project, read, sha
 from releasekit.pins import (PREFIX, blob_path, check_claim, inventory_at, pin_id, read_pin,
-                             validate_pin, weight_path)
+                             validate_pin, weight_format, weight_path)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/linear"
 RUN = "7" * 32
@@ -106,6 +106,16 @@ class PinTest(unittest.TestCase):
                     {k: v for k, v in self.pin.items() if k != "nonce"}):
             with self.subTest(pin=pin), self.assertRaises(GateError):
                 validate_pin(pin)
+
+    def test_weight_selection_excludes_indexes_and_shards(self):
+        for name in ("index.json", "model.safetensors.index.fp16.json", "model-INDEX.json",
+                     "model_00001-of-00002.safetensors", "model-00001-of-00002.fp16.safetensors",
+                     "checkpoint/0001-of-0003.gguf"):
+            with self.subTest(name=name), self.assertRaises(GateError):
+                weight_format(name)
+        for name in ("weights.json", "index.safetensors", "index.json/weight.onnx", "stock-index.gguf"):
+            with self.subTest(name=name):
+                self.assertEqual(weight_format(name), name.split(".")[-1])
 
     def test_pin_must_describe_the_component(self):
         for change in ({"weights": "other.json"}, {"sha256": "d" * 64}, {"license": "mit"},
