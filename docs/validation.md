@@ -25,7 +25,9 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 
 The local tests cannot establish GitHub's OIDC identity or issuance of a GitHub attestation. Record those results separately from local signatures and workflow simulations.
 
-In the first private 0.3.0 trial, GitHub ran the kit tests with Cosign, staged the pinned kit in a second repository and returned a candidate and sealed evidence. The downloaded candidate passed offline signing and verification. A manual call through the attested workflow ran both assurance jobs and skipped signing. Native OIDC signing and GitHub attestation issuance remain unverified on a supported plan.
+We tested private calls between two repositories at kit commits `82fbf24` and `d593db4`. The second trial used the repository-neutral identifiers in the [build specification](provenance.md#candidate-v1). In both trials GitHub ran the kit tests with Cosign, staged the pinned kit in the caller and returned a candidate and sealed evidence. We signed each downloaded candidate offline with a disposable key and verified it against the product and kit commits.
+
+In both trials a manual call through the attested workflow ran both assurance jobs and skipped signing. Native OIDC signing and GitHub attestation issuance remain unverified on a supported plan.
 
 ## Historical results for 0.2.1
 

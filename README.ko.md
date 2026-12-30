@@ -145,7 +145,7 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 
 | 변수 | 값과 동작 |
 | --- | --- |
-| `KIT_APPROVED_SOURCES_SHA256` | 별도로 검토한 `sources.json`의 SHA-256 소문자 64자입니다. 값이 다르거나 단일 저장소 모드로 바뀌면 후보 생성을 중단합니다. |
+| `KIT_APPROVED_SOURCES_SHA256` | 별도로 검토한 `sources.json`의 SHA-256 소문자 64자입니다. 값이 다르거나 단일 저장소 모드로 바뀌면 후보 생성을 중단합니다. 로컬에서 `attest`와 `verify-attestation`을 실행할 때도 같은 값을 환경 변수로 지정하면 두 명령 모두 이를 확인합니다. |
 | `KIT_EVIDENCE_PUBLIC_KEY` | 검토팀의 ASCII 형식 OpenPGP 공개키 전문입니다. 태그 검사와 모니터링의 내부 증적을 암호화해 별도 아티팩트로 저장합니다. 개인키는 검토팀이 오프라인으로 보관합니다. |
 | `KIT_REQUIRE_ENROLLED` | `true`로 설정하면 기본 호출 워크플로와 호출 템플릿에서 빈 지원 목록을 실패 처리합니다. |
 

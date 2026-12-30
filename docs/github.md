@@ -285,4 +285,4 @@ Keep a record of final sign-off, the source commit, tag, build inputs, CI run, r
 4. Add per-platform image reconciliation, model registry audit records and deployment rollback tests for a hosted inference service.
 5. Route monitoring failures to a private incident process. Record triage decisions and publish an advisory or VEX document when justified.
 
-Review Action updates from Dependabot. Also review scanner versions and archive hashes in the installer, schema revisions and wheel hashes. Test an update with a representative image, a real package inventory and a known safe synthetic finding before merging it.
+Review Action updates from Dependabot. Check the pinned versions and SHA-256 hashes in the [scanner installer](../tools/install-scanners.sh) and [Cosign installer](../tools/install-cosign.sh), along with schema revisions and wheel hashes. Test scanner updates with a representative image, a real package inventory and a known safe synthetic finding. Run the [live signing tests](../CONTRIBUTING.md#local-checks) before merging a Cosign update.
