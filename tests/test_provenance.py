@@ -297,10 +297,12 @@ class ProvenanceTest(unittest.TestCase):
         expires = datetime.now(timezone.utc) + timedelta(days=5)
         product = self.product(exception_until=expires.date().isoformat())
         self.attest(product)
+        self.verify(product)
+        self.assertEqual(self.errors.getvalue(), "")
         with patch("releasekit.core.datetime") as clock:
             clock.now.return_value = expires
             self.verify(product)
-            self.assertIn("exceptions are still valid", self.errors.getvalue())
+            self.assertIn(f"1 expired policy exception as of {expires.date()} UTC", self.errors.getvalue())
             cli([*product.flags, "verify", str(product.archive)])
             product.bundle.unlink()
             self.assert_refused("expired", self.attest, product)

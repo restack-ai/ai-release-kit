@@ -11,7 +11,8 @@ from zipfile import BadZipFile
 
 from . import provenance
 from .bundle import build, verify
-from .core import SEVERITIES, digest, encode, identity, load_project, read, require, start_evidence
+from .core import (SEVERITIES, digest, encode, exception_expiry, identity, load_project,
+                   read, require, start_evidence)
 from .scanners import check_review_evidence, discover, monitor, review
 from .sources import assemble, export_component, fetch_sources, repository_slug
 
@@ -163,7 +164,10 @@ def process(args, project, source_map=None):
     verify_only = command in ("verify", "verify-attestation")
     manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only)
     if verify_only and policy["exceptions"]:
-        warn("Verifying a recorded archive. Run check to confirm that its exceptions are still valid.")
+        today, expired = exception_expiry(policy)
+        if expired:
+            noun = "exception" if expired == 1 else "exceptions"
+            warn(f"{expired} expired policy {noun} as of {today} UTC. Review before reuse.")
     if command == "lock":
         require(not config.is_symlink(), "refusing to write through a link")
         config.write_bytes((json.dumps(manifest, indent=2) + "\n").encode())

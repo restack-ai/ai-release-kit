@@ -94,6 +94,12 @@ def identity(component):
     return sha(encode(component["files"]))
 
 
+def exception_expiry(policy):
+    today = datetime.now(timezone.utc).date()
+    count = sum(date.fromisoformat(ex["expires"]) <= today for ex in policy["exceptions"])
+    return today, count
+
+
 def validate_policy(policy, components, *, allow_expired=False):
     exact(policy, "allowed_licenses block_at exceptions", "policy")
     require(policy["block_at"] in SEVERITIES, "invalid severity threshold")
@@ -105,7 +111,6 @@ def validate_policy(policy, components, *, allow_expired=False):
                 not item.startswith("LicenseRef-"), "use a reviewed SPDX identifier")
     require(isinstance(policy["exceptions"], list), "exceptions must be a list")
     seen = set()
-    today = datetime.now(timezone.utc).date()
     for ex in policy["exceptions"]:
         exact(ex, "component version files_sha256 purl advisory expires reviewer reason record",
               "exception")
@@ -116,11 +121,11 @@ def validate_policy(policy, components, *, allow_expired=False):
                 ex["files_sha256"] == identity(target) and
                 ex["purl"] in [p["purl"] for p in target["packages"]],
                 "exception does not match the reviewed component")
-        expires = date.fromisoformat(ex["expires"])
-        require(expires > today or allow_expired, "expired exception")
         key = (ex["component"], ex["advisory"], ex["purl"])
         require(key not in seen, "duplicate exception")
         seen.add(key)
+    _, expired = exception_expiry(policy)
+    require(not expired or allow_expired, "expired exception")
 
 
 def check_license(item, policy):
