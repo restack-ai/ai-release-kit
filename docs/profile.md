@@ -25,6 +25,13 @@ Software scans must identify at least one package. For a dependency-free single 
 
 **Model fields.** The example supports a single `json`, `safetensors`, `onnx` or `gguf` file. A filename check is a format hint. It does not parse or load model contents. Keep loading code in a scanned software component. Review external tensors, additional shards, adapters and tokenizers before extending the file profile. Treat data components as inert data only. Never reclassify code as data to skip a scan.
 
+**Registry-pinned models.** `pin-model` sets `model.revision` to `pin-sha256:` followed by the SHA-256 of a private pin file. [Pin a model from MLflow or Hugging Face](registry.md) explains the steps. These rules then apply to the component.
+
+- The weights can stay out of `payload/COMPONENT_ID/`. The kit then reads them from the store selected by `--pins` or `KIT_PINS`.
+- The Markdown card must be in the payload directory. Only `LICENSE` and `NOTICE` can accompany the card and weights.
+- `lock` can refresh the card and notice hashes. It stops if the weights differ from the pinned SHA-256.
+- The card, license and `training_source` remain your reviewed statements. Update them when you select another model.
+
 **Image fields.** Set `type` to `container`. Add an `image` object with `archive` set to the Docker archive filename and `registry_digest` set to the platform-specific `sha256:…` manifest digest. Also record the archive hash in `files`. Compare the export receipt to the registry reference independently. The kit hashes the tar and records both identifiers. It cannot establish that the two refer to the same build.
 
 ## Prepare the reviewed inventory

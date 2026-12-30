@@ -9,6 +9,7 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 | Tag, immutable commit and reviewed PR | |
 | Build job, platform and contributing source revisions | |
 | Artifact, SBOM and policy SHA-256 values | |
+| Registry pin IDs and private pin file location, if used | |
 | Signed with private provenance, GitHub attestation or neither | |
 | Expected product repository and builder, with full kit commit for GitHub builds | |
 | Kit version used to build, sign and verify | |
@@ -28,6 +29,8 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 - [ ] Every shipped file or deployed image is mapped to a reviewed component.
 - [ ] Native scan completeness, tool versions and vulnerability database age were checked.
 - [ ] Notices, source obligations, model terms and data rights are satisfied.
+- [ ] For each registry-pinned model, the reviewer checked the private pin file, its `digest_basis` and the weight SHA-256. The publisher confirmed any `first-download` digest.
+- [ ] The pin files and weights are stored for the support window. Everyone who can read them or the candidate is authorized.
 - [ ] The exact model and application were evaluated together. Sensitive content was removed from public files.
 - [ ] The tagged commit, package contents, public SBOM and checksum agree.
 - [ ] If signed, `verify-attestation` or `gh attestation verify` passed for this exact ZIP with the expected values above. The public key did not come from the download.
