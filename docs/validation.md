@@ -32,6 +32,12 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 5. Repeat with a reviewed VEX file. Check that the review changes no per-file decisions. A blocking monitor run still fails. A complete offline replay can succeed with historical blocking findings. A stale or unmatched statement fails both commands.
 6. If the caller retains [sealed reports](github.md#replay-monitoring-evidence), recover both a passing and a failing run. Check the encrypted artifact digest, decrypt on a trusted machine and replay the same evidence. Review times are evaluated again. Keep the HTML and JSON private.
 
+### Monitoring trial for 0.5.0
+
+We tested the code at `8788690` in a private GitHub repository. A temporary commit added three test callers, one synthetic SBOM, test policies and reviews. We supplied a disposable public encryption key directly to the sealing step. The trial used the same repository for the caller and the kit.
+
+Grype 0.124.0 reported five matches. With a Critical threshold the reviewed scan passed. Lowering the threshold to High blocked one finding despite a `not_affected` review. Supplying a duplicate statement at the Critical threshold also failed the job. Each run uploaded one encrypted archive. We verified its digest, decrypted it and reproduced the HTML byte for byte from the stored report. Offline replay produced the same JSON apart from the assessment time.
+
 ## Registry checks
 
 1. Run the [local MLflow example](registry.md#try-it-with-a-local-mlflow-server). Check the reviewed weight SHA-256 against the store and the ZIP. Move the alias to another version, copy just `pins/` to a new store, then run `fetch-models` against the original project. Expect the original version. Overwriting the original artifact must stop recovery into an empty store.

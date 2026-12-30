@@ -261,6 +261,8 @@ The path must be relative to the checkout root and name a regular `.json` file. 
 
 A VEX file never hides a finding or turns a failing scan into a passing one. The job also fails if the file is invalid, a statement matches no finding, or a review is stale. A review becomes stale after 90 days, or earlier if the finding's severity or suggested fix versions change.
 
+When a complete scan confirms the last finding is gone, archive the review and unset `KIT_VEX` or remove `with.vex` from a custom caller. An empty statement list fails validation.
+
 The run log shows the `KIT_VEX` path, the enrolled file names and the finding counts. Keep confidential names out of them.
 
 ### Test monitoring outside production support

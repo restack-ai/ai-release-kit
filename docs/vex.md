@@ -71,6 +71,8 @@ Each finding has a scanner `decision` of `block` or `review` and a separate revi
 
 The kit gives the first draft a document `@id` and version 1. Each later draft keeps the `@id` and adds 1 to the version of the file you supplied. If you change an approved file without a new draft, increase `version` and update the document `timestamp` yourself.
 
+If all findings disappear, archive the review and omit `--vex`. When the same findings return, a fresh draft can reuse the archived document ID and start at version 1. Reassess the findings, continue from the last archived version and update the timestamps before approval.
+
 ## Choose a status
 
 Every statement needs `status_notes` of 1 to 500 characters. Write the reason or a reference to your review record. Keep notes, actions and impact statements on one line. Use printable characters and ordinary spaces. Tabs, line breaks and nonbreaking spaces invalidate the entire document.
