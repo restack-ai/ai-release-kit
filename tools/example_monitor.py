@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from releasekit.core import encode, require, sha
-from releasekit.scanners import findings
-from releasekit.triage import BLOCKED, read_snapshot
+from releasekit.scanners import BLOCKED, findings
+from releasekit.triage import read_snapshot
 from releasekit.vex import NIH, assess, utc
 
 THRESHOLD = "High"

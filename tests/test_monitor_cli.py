@@ -58,7 +58,7 @@ class MonitorCliTest(unittest.TestCase):
         self.env |= {"PYTHONPATH": str(ROOT), "KIT_GRYPE": str(tool)}
 
     def enroll(self, reports):
-        """Enroll one SBOM for each name. None stands for a scanner that crashes."""
+        """None simulates a scanner failure."""
         for name, report in reports.items():
             (self.supported / f"{name}.cdx.json").write_bytes(encode(dict(BOM, serialNumber=name)))
             if report is not None:
@@ -88,7 +88,6 @@ class MonitorCliTest(unittest.TestCase):
                 for r in read(folder / "report.json")["releases"]}
 
     def archive(self, reports, code=0):
-        """Move one monitor result away from the checkout, as a reviewer would after decryption."""
         self.enroll(reports)
         self.monitor(code=code)
         evidence = self.root / "evidence"
@@ -135,6 +134,20 @@ class MonitorCliTest(unittest.TestCase):
             ("TEST-2", "review", "unreviewed")])
         self.assertRegex(report["as_of"], r"^[0-9-]{10}T[0-9:]{8}Z$")
         self.assertIn(report["as_of"], (evidence / "dashboard.html").read_text(encoding="utf-8"))
+
+    def test_scan_diagnostics_stay_in_private_evidence(self):
+        self.enroll({"ok": scan(), "crash": None, "bad": b'{"PRIVATE":1,"PRIVATE":2}'})
+        tool = self.root / "grype"
+        tool.write_text(GRYPE.replace("cat ", 'echo "PRIVATE scanner diagnostic" >&2\ncat '))
+        done = self.monitor(code=1)
+        evidence = self.caller / "out/monitor"
+        self.assertIn("2 incomplete", done.stdout)
+        for name in self.index:
+            diagnostic = evidence / (name + ".grype.stderr")
+            self.assertEqual(diagnostic.read_text(), "PRIVATE scanner diagnostic\n")
+        for name in ("report.json", "dashboard.html"):
+            self.assertNotIn("PRIVATE", (evidence / name).read_text())
+        self.assertIn("duplicate JSON key", (evidence / "summary.json").read_text())
 
     def test_reviewed_vex_passes_but_never_waives(self):
         self.enroll({"clean": scan(), "low": scan(match("Low"))})

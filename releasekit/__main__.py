@@ -362,7 +362,6 @@ def restore_models(args):
 
 
 def report_problems(vex, releases):
-    """Print what the dashboard holds. Return the reasons to follow up."""
     results = Counter(r["result"] for r in releases)
     statuses = Counter(f["status"] for r in releases for f in r["findings"])
     print(f"Dashboard: {results['blocking']} blocking, {results['error']} incomplete, "
@@ -379,7 +378,6 @@ def report_problems(vex, releases):
 
 
 def write_dashboard(evidence, output, vex_path):
-    """Assess one monitor snapshot and write its private reports. Return the reasons to follow up."""
     as_of = datetime.now(timezone.utc).replace(microsecond=0)
     block_at, releases = read_snapshot(evidence)
     vex, draft, reviewed = assess(releases, vex_path, as_of)
@@ -390,7 +388,7 @@ def write_dashboard(evidence, output, vex_path):
     if reviewed:
         files["reviewed.openvex.json"] = encode(reviewed)
     # Only monitor reports beside its own evidence. Any other destination must be new.
-    output.mkdir(parents=True, exist_ok=output == evidence)
+    output.mkdir(parents=True, exist_ok=output == evidence, mode=0o700)
     for name, data in files.items():
         with (output / name).open("xb") as stream:
             stream.write(data)

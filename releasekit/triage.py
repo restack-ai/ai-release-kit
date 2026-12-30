@@ -3,12 +3,9 @@ import re
 from contextlib import contextmanager
 
 from .core import DIGEST, SEVERITIES, GateError, exact, label, read, require
-from .scanners import check_sbom_name, findings, validate_report
+from .scanners import BLOCKED, SAFE_FAILURES, check_sbom_name, findings, validate_report
 from .vex import check_key, moment, utc
 
-BLOCKED = "blocking findings"
-# Other recorded failures can quote local paths or scanner arguments.
-SAFE_FAILURES = {"support digest mismatch", "expected a candidate SBOM"}
 MALFORMED = (OSError, ValueError, LookupError, TypeError, AttributeError, OverflowError,
              RecursionError)
 

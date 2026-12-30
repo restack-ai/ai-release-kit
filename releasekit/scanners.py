@@ -1,13 +1,34 @@
 """Explicit live scanner adapters. The offline demo never calls these functions."""
 import os
 import re
+import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
-from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
+from .core import (DIGEST, SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
                    read, require, start_evidence)
 from .pins import pin_id, read_pin, weight_path
+
+
+BLOCKED = "blocking findings"
+SAFE_FAILURES = {"support digest mismatch", "expected a candidate SBOM", BLOCKED}
+
+
+@contextmanager
+def scanner_stderr(tool, dest):
+    if tool != "grype":
+        yield None
+        return
+    with tempfile.TemporaryFile() as diagnostic:
+        try:
+            yield diagnostic
+        finally:
+            if diagnostic.tell():
+                diagnostic.seek(0)
+                with dest.with_suffix(".stderr").open("xb") as log:
+                    shutil.copyfileobj(diagnostic, log)
 
 
 def run_json(tool, args, dest):
@@ -28,7 +49,8 @@ def run_json(tool, args, dest):
         config = Path(cwd) / "defaults.yaml"
         config.write_text("{}\n", encoding="utf-8")
         env[prefix + "_CONFIG"] = str(config.resolve())
-        subprocess.run([binary, *args], cwd=cwd, stdout=out, check=True, timeout=1200, env=env)
+        with scanner_stderr(tool, dest) as stderr:
+            subprocess.run([binary, *args], cwd=cwd, stdout=out, stderr=stderr, check=True, timeout=1200, env=env)
     report = read(dest)
     validate_report(tool, args, report)
     return report
@@ -185,21 +207,22 @@ def review(project, manifest, policy, evidence, *, source_map=None, pin_files=No
 
 
 def support_index(folder):
-    """Read the enrolled filenames and digests without following links."""
     path = folder / "index.json"
     require(not folder.is_symlink() and not path.is_symlink(), "linked support folder or index")
+    require(path.is_file(), "missing support index")
     index = read(path)
     require(isinstance(index, dict), "expected a filename to digest mapping")
     for name, expected in index.items():
         check_sbom_name(name)
-        require(isinstance(expected, str) and re.fullmatch("[0-9a-f]{64}", expected),
+        require(isinstance(expected, str) and re.fullmatch(DIGEST, expected),
                 f"{name}: expected a lowercase SHA-256 digest")
     require(set(index) == {p.name for p in folder.glob("*.cdx.json")}, "support index mismatch")
     return index
 
 
 def check_enrolled(path, expected):
-    require(not path.is_symlink() and digest(path) == expected, "support digest mismatch")
+    require(path.is_file() and not path.is_symlink() and digest(path) == expected,
+            "support digest mismatch")
 
 
 def rescan(path, expected, evidence, threshold):
@@ -211,7 +234,7 @@ def rescan(path, expected, evidence, threshold):
     rows = findings(scan_sbom(path, evidence / (path.name + ".grype.json")), threshold)
     check_enrolled(path, expected)
     (evidence / (path.name + ".review.json")).write_bytes(encode(rows))
-    require(not any(f["decision"] == "block" for f in rows), "blocking findings")
+    require(not any(f["decision"] == "block" for f in rows), BLOCKED)
     return rows
 
 
@@ -225,7 +248,7 @@ def monitor(folder, evidence, threshold, on_complete=None):
         return 0
     require(not evidence.exists() and not evidence.is_symlink(),
             "monitor output already exists, choose a new --out")
-    evidence.mkdir(parents=True, exist_ok=False)
+    evidence.mkdir(parents=True, exist_ok=False, mode=0o700)
     failures = {}
     for name, expected in sorted(index.items()):
         try:
@@ -233,10 +256,10 @@ def monitor(folder, evidence, threshold, on_complete=None):
             print(f"{name}: reviewed {len(rows)} findings")
         except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError,
                 subprocess.SubprocessError) as err:
-            # Other errors can quote local paths, so only the private summary keeps their text.
-            shown = isinstance(err, ValueError) and str(err).isprintable()
-            print(f"{name}: {err if shown else 'scan failed, see the private summary.json'}")
-            failures[name] = str(err)
+            reason = failures[name] = str(err)
+            if reason not in SAFE_FAILURES:
+                reason = "scan failed, see the private summary.json"
+            print(f"{name}: {reason}")
     (evidence / "summary.json").write_bytes(encode({
         "block_at": threshold, "releases": index, "failures": failures,
     }))
