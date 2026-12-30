@@ -11,6 +11,10 @@ on:
         description: Multi-repository sources file in the caller, supersedes project
         type: string
         default: ''
+      model_pins:
+        description: Caller directory with reviewed pins and optional model blobs. No registry access.
+        type: string
+        default: ''
     outputs:
       artifact_id:
         description: Candidate artifact ID, set only after its ZIP is attested. Empty for scans.
@@ -29,6 +33,7 @@ jobs:
     with:
       project: ${{ inputs.project }}
       sources: ${{ inputs.sources }}
+      model_pins: ${{ inputs.model_pins }}
       candidate_on_tag: true
 
   attest:

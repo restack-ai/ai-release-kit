@@ -11,6 +11,10 @@ on:
         description: Multi-repository sources file in the caller, supersedes project
         type: string
         default: ''
+      model_pins:
+        description: Caller directory with reviewed pins and optional model blobs. No registry access.
+        type: string
+        default: ''
       candidate_on_tag:
         description: Build and upload a product candidate on v* tag pushes. Set to false to scan only.
         type: boolean
@@ -61,6 +65,7 @@ jobs:
         env: &settings
           KIT_PROJECT: ${{ inputs.project }}
           KIT_SOURCES: ${{ inputs.sources }}
+          KIT_PINS: ${{ inputs.model_pins }}
           KIT_APPROVED_SOURCES_SHA256: ${{ vars.KIT_APPROVED_SOURCES_SHA256 }}
           KIT_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
           KIT_WORKFLOW_SHA: ${{ job.workflow_sha }}
@@ -75,6 +80,14 @@ jobs:
               raise SystemExit('A path relative to the caller checkout is required')
           if not path.resolve(strict=True).is_relative_to(Path.cwd()):
               raise SystemExit('Input resolves outside the caller checkout')
+          if os.environ['KIT_PINS']:
+              store = Path(os.environ['KIT_PINS'])
+              if not store.parts or store.is_absolute() or '..' in store.parts:
+                  raise SystemExit('model_pins must be a directory below the caller checkout')
+              if os.path.realpath(store) != str(Path.cwd() / store) or any(p.is_symlink() for p in store.rglob('*')):
+                  raise SystemExit('model_pins must not use symbolic links')
+              if not (store / 'pins').is_dir():
+                  raise SystemExit('model_pins needs a pins directory with the reviewed records')
           PY
           if [[ -n "$KIT_SOURCES" ]]; then
             python -P -m releasekit fetch-sources --dest "$RUNNER_TEMP/repos"
