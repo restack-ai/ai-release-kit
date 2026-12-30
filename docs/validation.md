@@ -30,6 +30,10 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 
 We exercised the CLI with a public Hub model and disposable MLflow 3.0.0 and 3.19.0 servers. The older server used chunked transfer without a length header. The kit recovered the size from its artifact listing. The trials covered run artifacts and logged models. They did not test private Hub access or direct cloud object stores.
 
+In a separate test, we put MLflow 3.19.0 behind a local HTTPS gateway. When we pointed `fetch-models --auth` at a second gateway, the client stopped before making a connection.
+
+A temporary tag in the private kit repository exercised a caller based on `d80a35d`. The test supplied the example weights only through `model_pins` and embedded a disposable encryption recipient in the test workflow. We matched the downloaded ZIP to the handoff, checked the weights and SBOM, and compared the decrypted pin with the caller’s original file. We signed the candidate locally with a disposable key. Verification used the tagged checkout, the public key, the signature bundle and a store containing only the weights. This test used one repository.
+
 ## Signing checks
 
 1. Run the [live signing tests](../CONTRIBUTING.md#local-checks) with Cosign v3.1.7. The kit's read-only `cosign-tests` job rejects a skipped or empty signing suite. Product workflows run the default offline suite.
