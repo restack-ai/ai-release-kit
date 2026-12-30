@@ -10,7 +10,8 @@ from .core import digest, encode, exact, label, read, require, sha
 from .sources import COMMIT, REPOSITORY, repository_slug
 
 GITHUB = "https://github.com/"
-DOCS = GITHUB + "restack-ai/ai-release-kit/blob/main/docs/provenance.md"
+BUILD_TYPE = "urn:uuid:2a3e356c-626d-488a-80b1-e0372bb00766"
+LOCAL_BUILDER = "urn:uuid:ea320526-7d12-4f91-bf48-3403918e31b3"
 WORKFLOW = "/.github/workflows/reusable-assurance.yml@"
 STATUS = "candidate awaiting human approval"
 NUMBER = r"[1-9][0-9]{0,19}"
@@ -126,7 +127,7 @@ def check_receipt(release, private, repository, builder) -> str | None:
 def statement(release, repository, builder, run_link):
     source = GITHUB + repository
     ref = "refs/tags/" + release.version
-    details = {"builder": {"id": DOCS + "#local", "version": {"ai-release-kit": __version__}}}
+    details = {"builder": {"id": LOCAL_BUILDER, "version": {"ai-release-kit": __version__}}}
     if builder is not None:
         run = re.escape(source) + f"/actions/runs/{NUMBER}/attempts/{NUMBER}"
         require(isinstance(run_link, str) and re.fullmatch(run, run_link),
@@ -146,7 +147,7 @@ def statement(release, repository, builder, run_link):
         "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {
             "buildDefinition": {
-                "buildType": DOCS + "#candidate-v1",
+                "buildType": BUILD_TYPE,
                 "externalParameters": {"repository": source, "ref": ref},
                 "internalParameters": {"releaseManifest": {"sha256": release.release_sha256}},
                 "resolvedDependencies": [

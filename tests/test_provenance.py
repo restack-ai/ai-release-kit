@@ -31,7 +31,8 @@ TAG = "v1.0.0"
 NAME = f"scalar-predictor-{TAG}-candidate.zip"
 PRODUCT, KIT, SHA = "example/product", "example/kit", "a1" * 20
 HOSTED = f"{KIT}@{SHA}"
-DOCS = "https://github.com/restack-ai/ai-release-kit/blob/main/docs/provenance.md"
+BUILD_TYPE = "urn:uuid:2a3e356c-626d-488a-80b1-e0372bb00766"
+LOCAL_BUILDER = "urn:uuid:ea320526-7d12-4f91-bf48-3403918e31b3"
 RUN = f"https://github.com/{PRODUCT}/actions/runs/4815/attempts/2"
 CLAIMS = {"GITHUB_REPOSITORY": PRODUCT, "KIT_WORKFLOW_REPOSITORY": KIT, "KIT_WORKFLOW_SHA": SHA,
           "GITHUB_RUN_ID": "4815", "GITHUB_RUN_ATTEMPT": "2"}
@@ -175,7 +176,7 @@ class ProvenanceTest(unittest.TestCase):
                        for item in read(product.config)["sources"]]
         else:
             inputs.append({"name": "release.json", "digest": {"sha256": manifest}})
-        builder, metadata = DOCS + "#local", {}
+        builder, metadata = LOCAL_BUILDER, {}
         if hosted:
             builder = f"https://github.com/{KIT}/.github/workflows/reusable-assurance.yml@{SHA}"
             metadata = {"metadata": {"invocationId": RUN}}
@@ -185,7 +186,7 @@ class ProvenanceTest(unittest.TestCase):
             "predicateType": "https://slsa.dev/provenance/v1",
             "predicate": {
                 "buildDefinition": {
-                    "buildType": DOCS + "#candidate-v1",
+                    "buildType": BUILD_TYPE,
                     "externalParameters": {"repository": source, "ref": ref},
                     "internalParameters": {"releaseManifest": {"sha256": manifest}},
                     "resolvedDependencies": [
@@ -236,6 +237,15 @@ class ProvenanceTest(unittest.TestCase):
         private += [platform.python_version(), str(self.work), "private half"]
         for value in private:
             self.assertNotIn(value, product.bundle.read_text())
+
+    def test_only_selected_repositories_appear_in_the_signed_statement(self):
+        for builder, claims in (("local", None), (HOSTED, CLAIMS)):
+            with self.subTest(builder=builder):
+                product = self.product("multi", claims)
+                self.attest(product, builder)
+                statement = opened(product.bundle.read_bytes())
+                names = re.findall(r"github\.com/([\w-]+/[\w.-]+)", json.dumps(statement))
+                self.assertEqual(set(names), {PRODUCT, KIT} if claims else {PRODUCT})
 
     def test_receipt_records_minimal_builder_facts(self):
         facts = {"kit_version": __version__, "os": platform.system(), "arch": platform.machine(),

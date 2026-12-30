@@ -147,7 +147,7 @@ Verifiers must take the repository, tag and builder from a trusted release recor
 
 ## Candidate v1
 
-The `buildType` URI ends in `#candidate-v1`. Incompatible changes require a new URI.
+The `buildType` identifier is `urn:uuid:2a3e356c-626d-488a-80b1-e0372bb00766`. It identifies this specification without exposing the kit host. Incompatible changes require a new identifier. Distribute this guide alongside the statement since the URN has no web address.
 
 A v1 build checks the tagged product inputs, scans the software components and packages the selected files with their SBOM and checksums into one candidate ZIP. The kit does not compile source code. The statement has these claims.
 
@@ -162,8 +162,8 @@ A v1 build checks the tagged product inputs, scans the software components and p
 
 `verify-attestation` recomputes every value except the run link from the checkout, the ZIP and your options. An extra or changed claim fails. For the run link, it checks the format and the product repository.
 
-The private receipt stays with the release team. It adds the build time, operating system, architecture, Python version, scan review digest and pin result. Multi-repository evidence also has a source map with component repository names and review references. The bundle contains none of these records. It does reveal component IDs and commits, so review it before you share it.
+The private receipt stays with the release team. It adds the build time, operating system, architecture, Python version, scan review digest and pin result. Multi-repository evidence also has a source map with component repository names and review references. The bundle omits these private records. It includes the product repository and tag, component IDs and commits. For a GitHub build the `builder.id` names the selected kit repository, workflow and exact commit. Review that disclosure before you share it.
 
 ## Local
 
-The `builder.id` URI ending in `#local` records the key holder's statement that the build ran outside GitHub Actions on a machine they control. The verifier relies on the signer for the machine identity, its isolation and the product repository name.
+The `builder.id` identifier `urn:uuid:ea320526-7d12-4f91-bf48-3403918e31b3` records the key holder's statement that the build ran outside GitHub Actions on a machine they control. The verifier relies on the signer for the machine identity, its isolation and the product repository name.
