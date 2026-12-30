@@ -54,7 +54,8 @@ def parse_builder(value):
 def build_facts():
     claims = {key: os.getenv(name) for key, (name, _) in CLAIMS.items()}
     github = None
-    if os.getenv("GITHUB_ACTIONS") == "true" or any(claims.values()):
+    if os.getenv("GITHUB_ACTIONS") == "true" or any(
+            value for key, value in claims.items() if key != "repository"):
         github = {key: value if value and re.fullmatch(CLAIMS[key][1], value) else None
                   for key, value in claims.items()}
     return {"kit_version": __version__, "os": platform.system(), "arch": platform.machine(),

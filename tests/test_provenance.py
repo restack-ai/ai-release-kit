@@ -12,7 +12,8 @@ import sys
 import tempfile
 import unittest
 import warnings
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -21,7 +22,7 @@ from zipfile import ZipFile
 
 from releasekit import __version__, cosign
 from releasekit.__main__ import cli
-from releasekit.core import digest, encode, read, require, sha
+from releasekit.core import GateError, digest, encode, identity, read, require, sha
 from test_gate import script
 from test_release import EXAMPLE, fake_tools
 from tools.example_repos import ROOT, commit, create, git
@@ -97,9 +98,9 @@ class ProvenanceTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name).resolve()
-        self.output = io.StringIO()
+        self.output, self.errors = io.StringIO(), io.StringIO()
         self.adapter = SimpleNamespace(sign=fake_sign, verify=fake_verify)
-        for context in (redirect_stdout(self.output), patch.dict(os.environ),
+        for context in (redirect_stdout(self.output), redirect_stderr(self.errors), patch.dict(os.environ),
                         patch("releasekit.cosign", self.adapter, create=True),
                         patch("releasekit.scanners.run_json", side_effect=fake_tools)):
             context.__enter__()
@@ -110,7 +111,7 @@ class ProvenanceTest(unittest.TestCase):
         self.public.write_text("synthetic pair")
         self.key.write_text("private half of synthetic pair")
 
-    def product(self, kind="single", claims=None, command="candidate"):
+    def product(self, kind="single", claims=None, command="candidate", *, exception_until=None):
         base = Path(tempfile.mkdtemp(dir=self.work))
         environment = {}
         if kind == "multi":
@@ -122,6 +123,12 @@ class ProvenanceTest(unittest.TestCase):
         else:
             root = base / "product"
             shutil.copytree(EXAMPLE, root / "project", copy_function=shutil.copyfile)
+            if exception_until:
+                item = read(EXAMPLE / "release.json")["components"][0]
+                rule = {"component": item["id"], "version": item["version"], "files_sha256": identity(item),
+                        "purl": item["packages"][0]["purl"], "advisory": "TEST-001", "reviewer": "reviewer",
+                        "reason": "fixture", "record": "R1", "expires": exception_until}
+                edit(root / "project/policy.json", lambda policy: policy.update(exceptions=[rule]))
             commit(root, "Product")
             git(root, "tag", TAG)
             config = root / "project/release.json"
@@ -258,6 +265,49 @@ class ProvenanceTest(unittest.TestCase):
                 self.assert_refused("incomplete GitHub", self.attest, product, HOSTED)
         with self.subTest("no Actions marker"), patch.dict(os.environ, GITHUB_RUN_ID="4815"):
             self.assert_refused("do not sign this build as local", self.attest, self.product())
+
+    def test_repository_name_alone_is_not_a_workflow_run(self):
+        with patch.dict(os.environ, GITHUB_REPOSITORY=PRODUCT):
+            product = self.product()
+        self.attest(product)
+        self.assertIn(PRODUCT, self.output.getvalue())
+
+    def test_approval_job_can_verify_a_different_tagged_checkout(self):
+        product = self.product("multi", CLAIMS)
+        self.attest(product, HOSTED)
+        self.assertIn("No approved sources.json digest", self.errors.getvalue())
+        with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_REF="refs/heads/main", GITHUB_SHA=SHA):
+            self.verify(product, HOSTED)
+            with self.assertRaisesRegex(GateError, "CI tag or commit mismatch"):
+                cli([*product.flags, "--out", str(self.work / "mismatch"), "candidate"])
+            git(product.root, "commit", "--allow-empty", "-qm", "Newer commit")
+            self.assert_refused("tag does not resolve", self.verify, product, HOSTED)
+
+    def test_expiry_blocks_new_signatures_but_preserves_history(self):
+        expires = datetime.now(timezone.utc) + timedelta(days=5)
+        product = self.product(exception_until=expires.date().isoformat())
+        self.attest(product)
+        with patch("releasekit.core.datetime") as clock:
+            clock.now.return_value = expires
+            self.verify(product)
+            self.assertIn("exceptions are still valid", self.errors.getvalue())
+            cli([*product.flags, "verify", str(product.archive)])
+            product.bundle.unlink()
+            self.assert_refused("expired", self.attest, product)
+            for command in ("candidate", "check", "scan"):
+                with self.subTest(command=command), self.assertRaisesRegex(GateError, "expired"):
+                    cli([*product.flags, "--out", str(self.work / "expired"), command])
+
+    def test_local_git_replacements_cannot_change_the_tagged_inputs(self):
+        product = self.product()
+        original = git(product.root, "rev-parse", "HEAD")
+        edit(product.config, lambda data: data.update(supplier="Different team"))
+        git(product.root, "commit", "-qam", "Different inputs")
+        changed = git(product.root, "rev-parse", "HEAD")
+        git(product.root, "reset", "--soft", original)
+        git(product.root, "replace", original, changed)
+        with self.assertRaisesRegex(GateError, "dirty working tree|uncommitted"):
+            cli([*product.flags, "--out", str(self.work / "replaced"), "candidate"])
 
     def test_builder_and_repository_must_match(self):
         local, hosted = self.product(), self.product(claims=CLAIMS)

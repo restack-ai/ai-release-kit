@@ -19,6 +19,7 @@ from .sources import assemble, export_component, fetch_sources, repository_slug
 def git(directory, *args):
     # Git can start configured helpers, so keep the signing password out of its environment.
     env = {key: value for key, value in os.environ.items() if key != "COSIGN_PASSWORD"}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     return subprocess.check_output(["git", "-C", str(directory), *args], env=env, text=True).strip()
 
 
@@ -27,7 +28,7 @@ def warn(message):
     print(prefix + message, file=sys.stderr)
 
 
-def source(config, manifest):
+def source(config, manifest, *, verify_only=False):
     """Verify the product checkout and its committed policy and input manifest."""
     require(not config.is_symlink(), "linked product manifest")
     config = config.absolute()
@@ -36,7 +37,7 @@ def source(config, manifest):
     commit = git(root, "rev-parse", "HEAD")
     require(git(root, "rev-parse", "--verify", f"refs/tags/{version}^{{commit}}") == commit,
             "version tag does not resolve to HEAD")
-    if os.getenv("GITHUB_ACTIONS") == "true":
+    if not verify_only and os.getenv("GITHUB_ACTIONS") == "true":
         require(root == Path.cwd().resolve() and os.getenv("GITHUB_REF") == "refs/tags/" + version
                 and os.getenv("GITHUB_SHA") == commit, "CI tag or commit mismatch")
     require(not git(root, "status", "--porcelain", "--untracked-files=all"), "dirty working tree")
@@ -65,14 +66,16 @@ def check_plan_pin(source_map):
 def attestation(args, config, project, loaded, source_map):
     from . import cosign
     manifest, _ = loaded
-    check_plan_pin(source_map)
+    verify_only = args.command == "verify-attestation"
+    if not check_plan_pin(source_map) and source_map and not verify_only:
+        warn("No approved sources.json digest supplied. Check review references before signing.")
     repository, builder = repository_slug(args.repository), provenance.parse_builder(args.builder)
     archive = args.archive
     bundle = args.bundle or archive.with_name(archive.name + ".sigstore.json")
 
     def inspect():
-        commit = source(config, manifest)
-        require(load_project(project) == loaded, "inputs changed after loading")
+        commit = source(config, manifest, verify_only=verify_only)
+        require(load_project(project, verify_only=verify_only) == loaded, "inputs changed after loading")
         if source_map:
             pinned_inputs(config, source_map)
         checksum = verify(archive, project, manifest, "candidate")
@@ -80,7 +83,7 @@ def attestation(args, config, project, loaded, source_map):
         require(archive.name == release.archive, f"expected an archive named {release.archive}")
         return release
 
-    if args.command == "verify-attestation":
+    if verify_only:
         authenticated = cosign.verify(archive, bundle.read_bytes(), args.public_key)
         release = inspect()
         run = provenance.check_statement(authenticated, release, repository, builder)
@@ -101,6 +104,7 @@ def attestation(args, config, project, loaded, source_map):
         staged.write_bytes(signed)
         os.link(staged, bundle)
     print("Signed provenance. Human approval still required. ZIP SHA-256", release.zip_sha256)
+    print("Claimed source", provenance.GITHUB + repository, release.version, release.commit)
     print(bundle)
 
 
@@ -156,7 +160,10 @@ def process(args, project, source_map=None):
     command = args.command
     output = args.out / command
     config = args.sources or project / "release.json"
-    manifest, policy = load_project(project, refresh=command == "lock")
+    verify_only = command in ("verify", "verify-attestation")
+    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only)
+    if verify_only and policy["exceptions"]:
+        warn("Verifying a recorded archive. Run check to confirm that its exceptions are still valid.")
     if command == "lock":
         require(not config.is_symlink(), "refusing to write through a link")
         config.write_bytes((json.dumps(manifest, indent=2) + "\n").encode())
