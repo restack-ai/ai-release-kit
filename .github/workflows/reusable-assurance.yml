@@ -62,6 +62,8 @@ jobs:
           KIT_PROJECT: ${{ inputs.project }}
           KIT_SOURCES: ${{ inputs.sources }}
           KIT_APPROVED_SOURCES_SHA256: ${{ vars.KIT_APPROVED_SOURCES_SHA256 }}
+          KIT_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          KIT_WORKFLOW_SHA: ${{ job.workflow_sha }}
           PYTHONPATH: ${{ github.workspace }}/kit
         run: |
           python -I - <<'PY'

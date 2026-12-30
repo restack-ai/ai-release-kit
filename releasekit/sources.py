@@ -14,6 +14,12 @@ COMMIT = r"[a-f0-9]{40}"
 LFS = b"version https://git-lfs.github.com/spec/v1"
 
 
+def repository_slug(value):
+    require(re.fullmatch(REPOSITORY, value) and not value.lower().endswith((".git", ".")),
+            "use a GitHub OWNER/REPOSITORY slug without a URL or .git suffix")
+    return value
+
+
 def safe_path(path):
     """Reject ambiguous segments before creating anything in the staging directory."""
     require(isinstance(path, str) and "\\" not in path, "invalid source path")
@@ -37,9 +43,7 @@ def plan(path):
         key = item["id"].casefold()
         require(key not in seen, "duplicate component id")
         seen.add(key)
-        slug = item["repository"]
-        require(re.fullmatch(REPOSITORY, slug) and not slug.lower().endswith((".git", ".")),
-                "use a GitHub owner/repo slug without a URL or .git suffix")
+        repository_slug(item["repository"])
         require(re.fullmatch(COMMIT, item["commit"]), "expected a full lowercase commit SHA")
         if item["path"] != ".":
             safe_path(item["path"])
