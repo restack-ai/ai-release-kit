@@ -7,10 +7,9 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from .core import (DIGEST, SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
-                   read, require, start_evidence)
+from .core import (DIGEST, SEVERITIES, SOFTWARE, GateError, digest, encode, identity,
+                   label, package_key, read, require, start_evidence)
 from .pins import pin_id, read_pin, weight_path
-
 
 BLOCKED = "blocking findings"
 SAFE_FAILURES = {"support digest mismatch", "expected a candidate SBOM", BLOCKED}
@@ -21,13 +20,19 @@ def scanner_stderr(tool, dest):
     if tool != "grype":
         yield None
         return
+    path = dest.with_suffix(".stderr")
     with tempfile.TemporaryFile() as diagnostic:
         try:
             yield diagnostic
+        except subprocess.CalledProcessError as err:
+            if not diagnostic.tell():
+                raise
+            raise GateError(f"Grype exited with status {err.returncode}, "
+                            f"see {path.name} in the private evidence") from None
         finally:
             if diagnostic.tell():
                 diagnostic.seek(0)
-                with dest.with_suffix(".stderr").open("xb") as log:
+                with path.open("xb") as log:
                     shutil.copyfileobj(diagnostic, log)
 
 

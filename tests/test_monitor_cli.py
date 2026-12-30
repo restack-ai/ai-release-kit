@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from releasekit.core import digest, encode, read
+from test_release import syft
 
 ROOT = Path(__file__).resolve().parents[1]
 PURL = "pkg:pypi/kit-linear@1.1"
@@ -136,6 +137,18 @@ class MonitorCliTest(unittest.TestCase):
         self.assertRegex(report["as_of"], r"^[0-9-]{10}T[0-9:]{8}Z$")
         self.assertIn(report["as_of"], (evidence / "dashboard.html").read_text(encoding="utf-8"))
 
+    def test_failed_scan_points_to_private_diagnostics(self):
+        (self.root / "syft.json").write_bytes(encode(syft()))
+        tool = self.root / "syft"
+        tool.write_text('#!/bin/sh\ncat "${0%/*}/syft.json"\n')
+        tool.chmod(0o700)
+        (self.root / "grype").write_text("#!/bin/sh\necho 'PRIVATE database failure' >&2\nexit 19\n")
+        done = self.kit("--project", ROOT / "examples/linear", "scan", code=1, KIT_SYFT=str(tool))
+        self.assertIn("Grype exited with status 19", done.stderr)
+        self.assertIn("runtime.grype.stderr", done.stderr)
+        log = self.caller / "out/scan/private/runtime.grype.stderr"
+        self.assertEqual(log.read_text(), "PRIVATE database failure\n")
+
     def test_scan_diagnostics_stay_in_private_evidence(self):
         self.enroll({"ok": scan(), "crash": None, "bad": b'{"PRIVATE":1,"PRIVATE":2}'})
         tool = self.root / "grype"
@@ -148,7 +161,9 @@ class MonitorCliTest(unittest.TestCase):
             self.assertEqual(diagnostic.read_text(), "PRIVATE scanner diagnostic\n")
         for name in ("report.json", "dashboard.html"):
             self.assertNotIn("PRIVATE", (evidence / name).read_text())
-        self.assertIn("duplicate JSON key", (evidence / "summary.json").read_text())
+        failures = read(evidence / "summary.json")["failures"]
+        self.assertIn("duplicate JSON key", failures["bad.cdx.json"])
+        self.assertIn("crash.cdx.json.grype.stderr", failures["crash.cdx.json"])
 
     def test_reviewed_vex_passes_but_never_waives(self):
         self.enroll({"clean": scan(), "low": scan(match("Low"))})
