@@ -184,33 +184,64 @@ def review(project, manifest, policy, evidence, *, source_map=None, pin_files=No
     return rows
 
 
-def monitor(folder, evidence, threshold):
-    """Recheck supported public release SBOMs. Never inherit past waivers."""
-    index = read(folder / "index.json")
+def support_index(folder):
+    """Read the enrolled filenames and digests without following links."""
+    path = folder / "index.json"
+    require(not folder.is_symlink() and not path.is_symlink(), "linked support folder or index")
+    index = read(path)
     require(isinstance(index, dict), "expected a filename to digest mapping")
+    for name, expected in index.items():
+        check_sbom_name(name)
+        require(isinstance(expected, str) and re.fullmatch("[0-9a-f]{64}", expected),
+                f"{name}: expected a lowercase SHA-256 digest")
     require(set(index) == {p.name for p in folder.glob("*.cdx.json")}, "support index mismatch")
+    return index
+
+
+def check_enrolled(path, expected):
+    require(not path.is_symlink() and digest(path) == expected, "support digest mismatch")
+
+
+def rescan(path, expected, evidence, threshold):
+    check_enrolled(path, expected)
+    bom = read(path)
+    require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
+            and {"name": "releasekit:mode", "value": "candidate"} in
+            bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
+    rows = findings(scan_sbom(path, evidence / (path.name + ".grype.json")), threshold)
+    check_enrolled(path, expected)
+    (evidence / (path.name + ".review.json")).write_bytes(encode(rows))
+    require(not any(f["decision"] == "block" for f in rows), "blocking findings")
+    return rows
+
+
+def monitor(folder, evidence, threshold, on_complete=None):
+    """Recheck supported public release SBOMs. Never inherit past waivers.
+
+    on_complete runs once all evidence is written. It returns further reasons to fail.
+    """
+    index = support_index(folder)
     if not index:
         return 0
+    require(not evidence.exists() and not evidence.is_symlink(),
+            "monitor output already exists, choose a new --out")
     evidence.mkdir(parents=True, exist_ok=False)
     failures = {}
     for name, expected in sorted(index.items()):
-        path = folder / name
         try:
-            require(not path.is_symlink() and digest(path) == expected, "support digest mismatch")
-            bom = read(path)
-            require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
-                    and {"name": "releasekit:mode", "value": "candidate"} in
-                    bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
-            report = scan_sbom(path, evidence / (name + ".grype.json"))
-            rows = findings(report, threshold)
-            (evidence / (name + ".review.json")).write_bytes(encode(rows))
-            require(not any(f["decision"] == "block" for f in rows), "blocking findings")
+            rows = rescan(folder / name, expected, evidence, threshold)
             print(f"{name}: reviewed {len(rows)} findings")
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
-            print(f"{name}: {err}")
+        except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError,
+                subprocess.SubprocessError) as err:
+            # Other errors can quote local paths, so only the private summary keeps their text.
+            shown = isinstance(err, ValueError) and str(err).isprintable()
+            print(f"{name}: {err if shown else 'scan failed, see the private summary.json'}")
             failures[name] = str(err)
     (evidence / "summary.json").write_bytes(encode({
         "block_at": threshold, "releases": index, "failures": failures,
     }))
-    require(not failures, f"follow up on {len(failures)} supported release(s)")
+    problems = [f"follow up on {len(failures)} supported release(s)"] if failures else []
+    if on_complete:
+        problems += on_complete()
+    require(not problems, "; ".join(problems))
     return len(index)
