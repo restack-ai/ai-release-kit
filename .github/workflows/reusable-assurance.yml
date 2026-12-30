@@ -111,6 +111,7 @@ jobs:
           bash tools/install-scanners.sh "$RUNNER_TEMP/scanners"
           KIT_SYFT="$RUNNER_TEMP/scanners/syft" python -I tools/check_scanner_coverage.py
       - name: Scan the reviewed payload and gate tagged candidates
+        id: gate
         working-directory: subject
         env: *settings
         run: |
@@ -121,6 +122,20 @@ jobs:
           else
             python -P -m releasekit --out "$RUNNER_TEMP/result" scan
           fi
+      - name: Encrypt private tag evidence for the review team
+        id: seal
+        if: ${{ !cancelled() && steps.gate.outcome != 'skipped' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        working-directory: kit
+        env:
+          KIT_EVIDENCE_PUBLIC_KEY: ${{ vars.KIT_EVIDENCE_PUBLIC_KEY }}
+        run: bash tools/seal-evidence.sh "$RUNNER_TEMP/result/candidate/private"
+      - name: Retain encrypted tag evidence
+        if: ${{ !cancelled() && steps.seal.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sealed-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.tar.gpg
+          if-no-files-found: error
       - name: Validate the candidate SBOM
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         working-directory: kit

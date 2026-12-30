@@ -53,6 +53,7 @@ jobs:
         working-directory: kit
         run: bash tools/install-scanners.sh "$RUNNER_TEMP/scanners" grype
       - name: Recheck public SBOMs enrolled in the caller
+        id: recheck
         working-directory: subject
         env:
           KIT_PROJECT: ${{ inputs.project }}
@@ -79,3 +80,17 @@ jobs:
             options+=(--require-enrolled)
           fi
           python -P -m releasekit --out "$RUNNER_TEMP/result" monitor "${options[@]}"
+      - name: Encrypt monitoring reports for the review team
+        id: seal
+        if: ${{ !cancelled() && steps.recheck.outcome != 'skipped' }}
+        working-directory: kit
+        env:
+          KIT_EVIDENCE_PUBLIC_KEY: ${{ vars.KIT_EVIDENCE_PUBLIC_KEY }}
+        run: bash tools/seal-evidence.sh "$RUNNER_TEMP/result/monitor"
+      - name: Retain encrypted monitoring reports
+        if: ${{ !cancelled() && steps.seal.outputs.sealed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sealed-monitor-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.tar.gpg
+          if-no-files-found: error

@@ -22,7 +22,7 @@ Both jobs check out the kit and the caller in separate locations. The platform s
 - Unit tests run in the kit checkout, with no consumer-specific kit settings. Run your application's tests in a separate job.
 - Inventory and release commands run in the caller checkout so tag and Git checks apply to the product. The CLI resolves from the kit via `PYTHONPATH` with Python's safe-path option. Dependency installation and schema validation use isolated Python in the kit checkout.
 - In multi-repository mode, both jobs fetch pinned public sources to a temporary directory. Keep private repositories and credentials out of this route. The offline example repositories are intended for local rehearsal.
-- Output and scanner binaries stay in runner temporary storage outside the caller checkout. The artifact step names only the distribution ZIP, its checksum and public SBOM. No deployment or release permissions are granted.
+- Output and scanner binaries stay in runner temporary storage outside the caller checkout. The candidate artifact contains only the distribution ZIP, its checksum and public SBOM. A separate, optional artifact contains encrypted evidence. No deployment or release permissions are granted.
 
 See GitHub's [job context and workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context), [workflow inputs and outputs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows), [caller permissions and YAML anchors](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations) and [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
@@ -40,8 +40,8 @@ See GitHub's [job context and workflow identity](https://docs.github.com/en/acti
 | Event | What runs | What users can download |
 | --- | --- | --- |
 | Pull request, push to main, or manual assurance run | Offline tests, manifest checks, demo verification, CycloneDX schema validation and live package scan | No workflow artifact |
-| Push of a matching `v*` tag | All offline checks, fresh live scans, tag and commit checks, candidate verification and schema validation | Candidate ZIP, ZIP checksum and public SBOM for seven days |
-| Monday at 04:17 UTC or manual monitoring | Grype scan of enrolled public SBOMs | No workflow artifact |
+| Push of a matching `v*` tag | Offline checks, live scans, tag and commit checks, candidate verification and schema validation | Candidate ZIP, checksum and public SBOM for seven days. Optional encrypted evidence uses the repository retention period. |
+| Monday at 04:17 UTC or manual monitoring | Grype scan of enrolled public SBOMs | Optional encrypted monitoring reports |
 
 A candidate can be downloaded by users who have access to the workflow run. Only use this workflow with material cleared for that audience. For embargoed releases, build and store candidates in a separate private environment. Uploading an artifact does not create a GitHub Release.
 
@@ -79,7 +79,24 @@ The schema helper downloads two fixed upstream JSON schemas and verifies their S
 
 ## Evidence and approval
 
-Local files in `out/candidate/private/` include per-component Syft and Grype reports, normalized observed package lists, review results and a receipt linking the product version, commit, policy and artifact hashes. For multiple repositories, `source-map.json` associates each component with its repository, commit, review reference and file digest. Inspect these records in a restricted environment. On the default hosted CI runner this directory is ephemeral. Add an approved private evidence store before relying on CI for durable audit records. To investigate a failed public run, reproduce it in a trusted checkout and inspect the local reports.
+Local files in `out/candidate/private/` include the Syft and Grype reports, observed packages, policy decisions and a receipt. For multiple repositories, `source-map.json` records component commits and review references. To bind the candidate to an independently reviewed plan, set the caller repository variable [`KIT_APPROVED_SOURCES_SHA256`](multi-repo.md#pin-a-reviewed-plan).
+
+The hosted runner discards local reports when the job ends. To keep an encrypted copy, use a dedicated review key and the following procedure.
+
+1. On a trusted reviewer machine, verify the encryption key fingerprint. Run `gpg --armor --export "$FINGERPRINT"` to export one public key. Keep the private key off the runner.
+2. Set the caller repository variable `KIT_EVIDENCE_PUBLIC_KEY` to the entire armored public key, including the header and footer. Restrict who can change this variable and the caller workflow.
+3. Run a test tag or monitoring job. Download the separate `sealed-candidate-*` or `sealed-monitor-*` artifact. Unzip it in a restricted directory.
+4. Recover and inspect the archive on the reviewer machine. Check the receipt's `zip_sha256` against the distribution ZIP.
+
+```bash
+umask 077
+gpg --output evidence.tar --decrypt evidence.tar.gpg
+tar -tf evidence.tar
+```
+
+Only `evidence.tar.gpg` enters the sealed artifact. The workflows also attempt to seal partial reports after a failed tag scan or monitoring check. An absent key emits a warning when records exist. Encryption or upload failure blocks the candidate upload. Pull requests, branch pushes and manual assurance runs do not export evidence.
+
+[Users with repository read access can download workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). Use this option only when those users may receive ciphertext. Copy the archive to approved storage before the repository's artifact retention period expires. Encryption protects the reports in storage. Verify the publisher and the approver separately.
 
 Keep a record of final sign-off, the source commit, tag, build inputs, CI run, release digest and observed deployment. A squash merge is compatible with this process when the tagged commit is the build source and the associated pull request is retained. A permanent development branch is optional.
 
