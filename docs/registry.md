@@ -137,7 +137,7 @@ python3 -m releasekit --sources product/sources.json --repos out/repos --pins ST
 
 `fetch-models` checks every pin before its first request and skips weights that are already stored and intact. Only `pin-model` and `fetch-models` contact a model registry. `check`, `lock`, `demo`, `verify` and `export-component` work offline. `scan` and `candidate` read the store, but Grype may update its database over the network.
 
-In CI, the reusable workflows read a store from the `model_pins` directory in the caller checkout. They never contact the registry, so include the `blobs/` files there unless the payload already has the weights.
+In CI, [disable Git line-ending conversion for the store](github.md#supply-registry-pinned-models) before committing it. The reusable workflows read a store from the `model_pins` directory in the caller checkout. They never contact the registry, so include the `blobs/` files there unless the payload already has the weights.
 
 ## Recover a missing or damaged store
 

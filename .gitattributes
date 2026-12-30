@@ -1,2 +1,4 @@
 * text=auto eol=lf
 **/payload/** -text
+**/blobs/* -text
+**/pins/*.json -text

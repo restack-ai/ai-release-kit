@@ -57,7 +57,14 @@ The path must be a directory below the checkout root with a `pins` directory ins
 
 **Check who can read the repository first.** Anyone with read access can see the pin files and copy the weights, and Git history keeps both after you delete them. A public repository makes both public. A candidate also contains the weights, and users with access to the run can download it for seven days.
 
-Commit ordinary files. The workflow does not fetch Git LFS objects, and [GitHub blocks files larger than 100 MiB](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github). For a larger model, or a store that must stay out of GitHub, build the candidate on a trusted machine and sign it with [private provenance](provenance.md).
+Preserve the exact bytes before adding the store to Git. In the caller's `.gitattributes`, adjust `model-store` to match your directory.
+
+```gitattributes
+model-store/pins/*.json -text
+model-store/blobs/* -text
+```
+
+Check a fresh clone with `python3 -m releasekit --project project --pins model-store check` using a trusted kit. If Git already converted line endings, restore the original bytes and stage them again. Commit ordinary files. The workflow does not fetch Git LFS objects, and [GitHub blocks files larger than 100 MiB](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github). For a larger model, or a store that must stay out of GitHub, build the candidate on a trusted machine and sign it with [private provenance](provenance.md).
 
 ### Hand off a candidate
 

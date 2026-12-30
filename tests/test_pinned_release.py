@@ -228,6 +228,22 @@ class PinnedReleaseTest(unittest.TestCase):
             refused(reason)
         self.assertFalse((self.work / "out").exists())
 
+    def test_git_round_trip_preserves_textual_weight_bytes(self):
+        repo = self.project.parent
+        shutil.copyfile(ROOT / ".gitattributes", repo / ".gitattributes")
+        crlf = WEIGHTS.replace(b"\n", b"\r\n")
+        self.assertNotEqual(crlf, WEIGHTS)
+        (self.store / "blobs" / sha(crlf)).write_bytes(crlf)
+        self.select(sha256=sha(crlf), size=len(crlf))
+        (repo / "review").mkdir()
+        self.store.rename(repo / "review/store")
+        git(repo, "add", "review")
+        git(repo, "commit", "--quiet", "-m", "Stage private model store")
+        clone = self.work / "clone"
+        git(self.work, "clone", "-q", "--no-local", str(repo), str(clone))
+        self.assertEqual((clone / "review/store/blobs" / sha(crlf)).read_bytes(), crlf)
+        cli(["--project", str(clone / "project"), "--pins", str(clone / "review/store"), "check"])
+
     def test_failed_scan_keeps_the_exact_pin(self):
         for layout in LAYOUTS:
             private = self.work / "out" / layout / "candidate/private"
