@@ -107,6 +107,8 @@ After reviewing the exact `sources.json` bytes and the linked decisions, record 
 
 When a pin is set, `candidate` rejects a different plan, including a changed review reference. It also rejects a fallback to single-project mode. The check runs before the software scans. Remove the pin when deliberately switching to a single project. An unset pin produces a warning for a multi-repository candidate. The private receipt records `sources_pin_verified` as `true` only on a match. The digest covers the plan. The policy has its own hash, and approval authority still requires independent verification.
 
+For [private provenance](provenance.md#sign-a-real-release), give the same independently approved digest to `attest` and `verify-attestation` as `KIT_APPROVED_SOURCES_SHA256`. Both check the pin when supplied. A matching pin at signing time says nothing about whether the build used it. If your process requires a pinned build, check `sources_pin_verified` on the private receipt before signing.
+
 ## 4. Verify and preserve the evidence
 
 | Location beneath the output directory | Audience | Contents |

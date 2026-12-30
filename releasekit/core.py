@@ -94,7 +94,13 @@ def identity(component):
     return sha(encode(component["files"]))
 
 
-def validate_policy(policy, components):
+def exception_expiry(policy):
+    today = datetime.now(timezone.utc).date()
+    count = sum(date.fromisoformat(ex["expires"]) <= today for ex in policy["exceptions"])
+    return today, count
+
+
+def validate_policy(policy, components, *, allow_expired=False):
     exact(policy, "allowed_licenses block_at exceptions", "policy")
     require(policy["block_at"] in SEVERITIES, "invalid severity threshold")
     allowed = policy["allowed_licenses"]
@@ -105,7 +111,6 @@ def validate_policy(policy, components):
                 not item.startswith("LicenseRef-"), "use a reviewed SPDX identifier")
     require(isinstance(policy["exceptions"], list), "exceptions must be a list")
     seen = set()
-    today = datetime.now(timezone.utc).date()
     for ex in policy["exceptions"]:
         exact(ex, "component version files_sha256 purl advisory expires reviewer reason record",
               "exception")
@@ -116,10 +121,11 @@ def validate_policy(policy, components):
                 ex["files_sha256"] == identity(target) and
                 ex["purl"] in [p["purl"] for p in target["packages"]],
                 "exception does not match the reviewed component")
-        require(date.fromisoformat(ex["expires"]) > today, "expired exception")
         key = (ex["component"], ex["advisory"], ex["purl"])
         require(key not in seen, "duplicate exception")
         seen.add(key)
+    _, expired = exception_expiry(policy)
+    require(not expired or allow_expired, "expired exception")
 
 
 def check_license(item, policy):
@@ -182,7 +188,7 @@ def check_component(c, ids, policy):
                 "expected one Docker tar and an immutable registry digest")
 
 
-def load_project(project, refresh=False):
+def load_project(project, refresh=False, *, verify_only=False):
     manifest = read(project / "release.json")
     policy = read(project / "policy.json")
     exact(manifest, "name version supplier license components", "release")
@@ -208,6 +214,6 @@ def load_project(project, refresh=False):
         if c["type"] == "machine-learning-model":
             for key in ("weights", "card"):
                 require((folder / c["model"][key]).stat().st_size > 0, f"empty {key}")
-    validate_policy(policy, {c["id"]: c for c in items})
+    validate_policy(policy, {c["id"]: c for c in items}, allow_expired=verify_only)
     check_license(manifest, policy)
     return manifest, policy

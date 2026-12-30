@@ -1,4 +1,4 @@
-# AI Release Kit v0.2.2 한국어 안내
+# AI Release Kit v0.3.0 한국어 안내
 
 [English](README.md) · [팀별 역할](docs/operations.md) · [입력 형식](docs/profile.md) · [GitHub 설정](docs/github.md)
 
@@ -6,7 +6,9 @@ AI 서비스를 만드는 팀이나 오픈소스 유지관리자가 배포 파�
 
 예제 제품 `scalar-predictor v1.0.0`은 추론 앱 `1.2.0`, 앱에 포함된 라이브러리 `0.4.0`, 모델 `0.2.0`을 함께 배포합니다. 모델 버전만 바뀌어도 제품의 새 릴리스에서 어떤 가중치를 사용했는지 확인할 수 있습니다.
 
-v0.2.2에서는 같은 조직의 비공개 저장소에서 키트를 호출할 수 있습니다. 제품 태그로 생성한 후보는 배포 작업에 넘기기 전에 아티팩트 ID를 확인합니다. 주간 검사 로그에는 지원 중인 SBOM을 몇 건 검사했는지 표시합니다.
+v0.3.0에서는 릴리스 후보에 서명할 수 있습니다. 직접 보관하는 키로 오프라인에서 서명하거나, 지원되는 GitHub 요금제에서 GitHub 증명을 사용합니다. 서명은 선택 사항이며 기본 후보에는 서명이 없습니다. [서명 방식 비교](#4-릴리스-후보에-서명하기)를 먼저 확인하세요.
+
+v0.2.2부터는 같은 조직의 비공개 저장소에서 키트를 호출할 수 있습니다. 제품 태그로 생성한 후보는 배포 작업에 넘기기 전에 아티팩트 ID를 확인합니다. 주간 검사 로그에는 지원 중인 SBOM을 몇 건 검사했는지 표시합니다.
 
 **v0.2.1 이전에 여러 언어를 함께 배포했다면 원본 파일을 다시 검사하세요.** Syft 환경 설정에 따라 일부 패키지가 목록에서 빠질 수 있었습니다. 현재 버전의 `scan`으로 원본 배포 파일을 검사하고 검토한 목록과 대조하세요. 기존 SBOM만 재검사하면 누락된 항목을 발견할 수 없습니다.
 
@@ -24,7 +26,7 @@ python3 -m unittest discover -s tests -v
 
 첫 명령의 결과는 `score=8.000`입니다. `out/demo/bundle/`에 예제 ZIP, ZIP의 SHA-256, 별도 SBOM이 생성됩니다. ZIP 안에도 SBOM과 각 파일의 체크섬이 들어갑니다. 같은 경로에 기존 결과가 있으면 덮어쓰지 않습니다. 다시 실행하려면 `python3 -m releasekit --out out/second demo`처럼 새 경로를 사용하세요.
 
-**데모에서는 취약점 스캔을 수행하지 않습니다.** 실제 릴리스 후보를 만들려면 Syft와 Grype로 스캔하고 Git 태그와 버전을 일치시켜야 합니다. ZIP 검증은 신뢰할 수 있는 로컬 파일 및 명세와 비교하는 작업입니다. 게시자 서명은 별도로 검증해야 합니다.
+**데모에서는 취약점 스캔을 수행하지 않습니다.** 실제 릴리스 후보를 만들려면 Syft와 Grype로 스캔하고 Git 태그와 버전을 일치시켜야 합니다. `verify`는 ZIP을 신뢰할 수 있는 로컬 파일 및 명세와 비교합니다. 서명은 확인하지 않습니다.
 
 ## 2. 앱과 모델이 서로 다른 저장소에 있는 경우
 
@@ -71,16 +73,53 @@ python3 -m releasekit scan
 
 키트 저장소에 `KIT_PROJECT`와 `KIT_SOURCES`가 모두 없으면 `v*` 태그는 키트 버전을 나타냅니다. 이때는 검사와 예제 스캔만 실행합니다. 둘 중 하나를 설정하면 태그와 제품 버전이 정확히 일치하는지 확인한 뒤 후보를 만듭니다.
 
-## 4. 여러 프로젝트에서 GitHub Actions 공유하기
+## 4. 릴리스 후보에 서명하기
+
+누가 서명했고 어떤 소스 커밋을 기록했는지 사용자가 확인해야 한다면 후보에 서명하세요. 서명 주체와 공개 범위를 기준으로 방식을 고릅니다.
+
+| | 비공개 출처 증명 | GitHub 증명 |
+| --- | --- | --- |
+| 서명 주체 | 오프라인에 보관하는 자체 키 | GitHub Actions 워크플로. 키를 보관하지 않습니다. |
+| 사용 조건 | 로컬 또는 GitHub에서 만든 후보 | 공개 저장소는 현재 제공되는 모든 GitHub 요금제에서 사용할 수 있습니다. 비공개·내부 저장소는 GitHub Enterprise Cloud가 필요합니다. |
+| 공개 기록 | 없음. 키트는 서명 파일을 업로드하지 않습니다. | **공개 저장소의 서명은 공개 로그에 영구히 남습니다.** 비공개 저장소는 공개 로그가 없는 GitHub 자체 서비스를 사용합니다. |
+| 검증 명령 | `verify-attestation`, 오프라인 | `gh attestation verify`, 네트워크 필요 |
+| 설정 방법 | [비공개 출처 증명](docs/provenance.md) | [GitHub 증명 워크플로](docs/github.md#sign-candidates-with-github-attestations) |
+
+비공개 출처 증명에는 Cosign v3.1.7이 필요합니다. 정확한 버전 태그를 체크아웃하고 변경 사항이 없는 제품 저장소에서 실행하세요. 개인키는 저장소, CI, 내부 증적 디렉터리 밖에 보관합니다. `attest`를 실행할 때만 [화면에 표시되지 않도록 암호를 입력](docs/provenance.md#3-create-a-test-key)한 뒤 `export COSIGN_PASSWORD`로 전달합니다. 아래 명령은 `KIT_PROJECT`에 지정한 프로젝트를 사용합니다. 다중 저장소 릴리스라면 명령 이름 앞에 `--sources`와 `--repos`를 지정하세요.
+
+```bash
+ZIP=out/candidate/bundle/YOUR-RELEASE-NAME-v1.0.0-candidate.zip
+
+python3 -m releasekit attest "$ZIP" \
+  --repository YOUR-ORG/YOUR-PRODUCT --builder local \
+  --key /secure/signing.key --public-key /trusted/signing.pub \
+  --evidence out/candidate/private
+unset COSIGN_PASSWORD
+
+python3 -m releasekit verify-attestation "$ZIP" \
+  --repository YOUR-ORG/YOUR-PRODUCT --builder local \
+  --public-key /trusted/signing.pub
+```
+
+`attest`는 ZIP 옆에 `.sigstore.json` 서명 파일을 만들며 기존 파일을 덮어쓰지 않습니다. 후보 생성, 서명, 검증에는 같은 버전의 키트를 사용하세요. GitHub에서 만든 후보라면 `local`을 검토한 키트의 `OWNER/KIT@COMMIT`으로 바꾸고 커밋 SHA 40자리를 모두 적습니다. 서명하려면 후보의 내부 증적도 필요합니다. [암호화한 사본을 보관](docs/github.md#evidence-and-approval)하고 서명할 컴퓨터에서 복호화하세요.
+
+검증할 때는 후보를 만든 것과 같은 버전의 키트, Cosign v3.1.7, ZIP, 서명 파일, 태그를 체크아웃한 제품 저장소를 준비합니다. 다중 저장소 제품은 지정된 커밋이 있는 구성요소 저장소도 미리 복제하세요. 검증은 내부 증적 없이 오프라인으로 할 수 있습니다. 공개키는 ZIP과 다른 신뢰할 수 있는 경로로 받으세요. 저장소, 태그, 빌더 값은 릴리스 검토 기록에서 가져옵니다.
+
+키트나 소스 저장소에 접근할 수 없는 수신자도 [Cosign으로 서명과 ZIP 해시를 검증](docs/provenance.md#verify-with-cosign-alone)할 수 있습니다. 이 경우 명시된 파일명, 저장소, 태그, 커밋, 빌더는 신뢰할 수 있는 배포 기록과 직접 대조해야 합니다.
+
+**배포 승인은 별도 절차입니다.** 서명을 검증하면 키 보유자나 GitHub 워크플로가 어떤 ZIP에 대해 어떤 출처 정보를 기록했는지 확인할 수 있습니다. 스캔 결과, 모델과 데이터의 사용 권한을 검토하고 배포를 승인하는 일은 담당자가 해야 합니다. 이 키트는 SLSA 등급을 주장하지 않습니다. [서명의 신뢰 범위](SECURITY.md#signing-trust)도 확인하세요.
+
+## 5. 여러 프로젝트에서 GitHub Actions 공유하기
 
 공통 키트의 검토된 커밋을 GitHub.com에 두고, 각 제품 저장소는 필요한 호출 파일만 사용합니다.
 
 | 제품 저장소에 복사할 파일 | 역할 |
 | --- | --- |
 | [templates/caller.yml](templates/caller.yml) | PR 검사, 버전 태그 검증, 릴리스 후보 생성, 후보 아티팩트 ID 확인 |
+| [templates/caller-attested.yml](templates/caller-attested.yml) | 선택 사항. 태그로 만든 후보에 GitHub 증명으로 서명. [설정 순서](docs/github.md#sign-candidates-with-github-attestations)에 따라 `caller.yml`의 태그 트리거를 먼저 제거 |
 | [templates/caller-monitor.yml](templates/caller-monitor.yml) | 지원 중인 공개 SBOM을 매주 월요일 한국 시간 13시 17분에 재검사하도록 예약 |
 
-1. 두 파일을 제품 저장소의 `.github/workflows/` 아래로 복사합니다. 예시의 조직·저장소와 커밋 자리표시자를 실제 키트 저장소와 검토된 40자리 커밋 SHA로 바꿉니다.
+1. `caller.yml`과 `caller-monitor.yml`을 제품 저장소의 `.github/workflows/` 아래로 복사합니다. 예시의 조직·저장소와 커밋 자리표시자를 실제 키트 저장소와 검토된 40자리 커밋 SHA로 바꿉니다.
 2. 단일 프로젝트라면 `project`에 프로젝트 디렉터리를 지정합니다. 여러 저장소를 결합한다면 `sources`에 제품 저장소 안의 `product/sources.json` 같은 경로를 지정합니다. 공통 정책은 그 파일과 같은 디렉터리에 둡니다.
 3. 각 구성요소 저장소에는 `component.json`과 `files/`를 함께 커밋합니다. `python3 -m releasekit export-component runtime --dest out/app-input`으로 예제 형식을 확인할 수 있습니다. 제품 명세는 구성요소별로 출처와 커밋을 고정합니다.
 4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록 `{}`은 경고를 표시합니다. 운영 환경에서는 `python3 -m releasekit monitor --require-enrolled`로 미등록 상태를 실패 처리할 수 있습니다.
@@ -106,7 +145,7 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 
 | 변수 | 값과 동작 |
 | --- | --- |
-| `KIT_APPROVED_SOURCES_SHA256` | 별도로 검토한 `sources.json`의 SHA-256 소문자 64자입니다. 값이 다르거나 단일 저장소 모드로 바뀌면 후보 생성을 중단합니다. |
+| `KIT_APPROVED_SOURCES_SHA256` | 별도로 검토한 `sources.json`의 SHA-256 소문자 64자입니다. 값이 다르거나 단일 저장소 모드로 바뀌면 후보 생성을 중단합니다. 로컬에서 `attest`와 `verify-attestation`을 실행할 때도 같은 값을 환경 변수로 지정하면 두 명령 모두 이를 확인합니다. |
 | `KIT_EVIDENCE_PUBLIC_KEY` | 검토팀의 ASCII 형식 OpenPGP 공개키 전문입니다. 태그 검사와 모니터링의 내부 증적을 암호화해 별도 아티팩트로 저장합니다. 개인키는 검토팀이 오프라인으로 보관합니다. |
 | `KIT_REQUIRE_ENROLLED` | `true`로 설정하면 기본 호출 워크플로와 호출 템플릿에서 빈 지원 목록을 실패 처리합니다. |
 
@@ -114,9 +153,9 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 
 공개키를 설정하지 않으면 내부 증적은 작업 종료 시 사라집니다. 공개키가 잘못되어 암호화에 실패하면 후보를 업로드하지 않습니다. 암호화된 아티팩트도 저장소 읽기 권한이 있는 사람이 내려받을 수 있습니다. 보관 기한 내에 보호된 저장소로 옮기고 [복원 방법](docs/github.md#evidence-and-approval)을 확인하세요.
 
-외부 저장소에서 호출하는 예시는 GitHub.com의 공개 키트 또는 조직 안에서 공유한 비공개 키트와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 배포자 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
+외부 저장소에서 호출하는 예시는 GitHub.com의 공개 키트 또는 조직 안에서 공유한 비공개 키트와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 구성요소 배포자의 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
 
-## 5. 누가 무엇을 확인하나요?
+## 6. 누가 무엇을 확인하나요?
 
 | 역할 | 확인할 사항 |
 | --- | --- |
@@ -124,14 +163,23 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 | ML·데이터 담당자 | 모델 출처와 가중치 해시, 데이터 사용 권한, 평가 결과와 한계 |
 | AI 플랫폼 엔지니어 | 공통 스캔 도구와 CI, 재현 가능한 패키징, 운영 배포 기록 |
 | 보안 검토자 | 위험 등급, 기간이 정해진 예외, 비공개 신고와 사고 대응 |
-| 릴리스 유지관리자 | 최종 배포 범위, 승인, 배포 후 지원 버전 관리 |
+| 릴리스 유지관리자 | 최종 배포 범위, 서명 키 보관, 승인, 배포 후 지원 버전 관리 |
 
 소규모 프로젝트에서는 한 사람이 여러 역할을 맡아도 됩니다. 특히 보안 예외를 승인할 때는 다른 검토자를 두는 것을 권장합니다. 상세한 역할표와 운영 예시는 [운영 가이드](docs/operations.md)를 참고하세요.
 
 호스팅 서비스는 이미지 다이제스트, 모델 리비전, 실제 배포 설정을 배포 기록에 함께 남기세요. 외부 API로만 호출하는 모델은 제공자와 모델 식별자, 데이터 전송 조건을 별도 기록합니다. 이 도구는 운영 환경 자동 조회, 모델의 악성 동작 탐지, 법적 적합성 판정을 수행하지 않습니다.
 
-## 6. v0.2.2 검증 방법
+## 7. v0.3.0 검증 방법
 
 `python3 -m unittest discover -s tests -v`를 실행하세요. 태그 테스트는 임시 Git 저장소에서 실제 릴리스 스크립트와 CLI를 실행합니다. 제품 태그 불일치, 후보 생성 비활성화, 스캔 실패, 잘못된 아티팩트 ID도 검사합니다. 스캐너 응답은 테스트용 데이터를 사용합니다.
+
+실제 서명 테스트는 기본 실행에서 건너뜁니다. 함께 실행하려면 검증된 Cosign v3.1.7을 `PATH`에 등록하고 `KIT_TEST_COSIGN=1`을 설정하세요. 설치 스크립트는 Linux x86_64용이며 네트워크가 필요합니다. 서명 테스트는 일회용 키로 오프라인에서 실행합니다.
+
+```bash
+mkdir -p out
+bash tools/install-cosign.sh "$PWD/out/cosign"
+export PATH="$PWD/out/cosign:$PATH"
+KIT_TEST_COSIGN=1 python3 -m unittest discover -s tests -v
+```
 
 GitHub에서 처음 연결할 때는 [실행 순서와 기대 결과](docs/validation.md)를 따르세요. 호출 저장소에서 내려받은 ZIP, 체크섬, SBOM을 확인하고 `handoff`에 기록된 ID를 실제 아티팩트 ID와 대조합니다. 테스트용 SBOM 한 건을 등록한 뒤 모니터링 로그에 `Supported releases scanned: 1`이 표시되는지도 확인합니다.

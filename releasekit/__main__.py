@@ -5,18 +5,23 @@ import os
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+import zlib
 from pathlib import Path
 from zipfile import BadZipFile
 
+from . import provenance
 from .bundle import build, verify
-from .core import SEVERITIES, digest, encode, identity, load_project, read, require, start_evidence
-from .scanners import discover, monitor, review
-from .sources import assemble, export_component, fetch_sources
+from .core import (SEVERITIES, digest, encode, exception_expiry, identity, load_project,
+                   read, require, start_evidence)
+from .scanners import check_review_evidence, discover, monitor, review
+from .sources import assemble, export_component, fetch_sources, repository_slug
 
 
 def git(directory, *args):
-    return subprocess.check_output(["git", "-C", str(directory), *args], text=True).strip()
+    # Git can start configured helpers, so keep the signing password out of its environment.
+    env = {key: value for key, value in os.environ.items() if key != "COSIGN_PASSWORD"}
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    return subprocess.check_output(["git", "-C", str(directory), *args], env=env, text=True).strip()
 
 
 def warn(message):
@@ -24,7 +29,7 @@ def warn(message):
     print(prefix + message, file=sys.stderr)
 
 
-def source(config, manifest):
+def source(config, manifest, *, verify_only=False):
     """Verify the product checkout and its committed policy and input manifest."""
     require(not config.is_symlink(), "linked product manifest")
     config = config.absolute()
@@ -33,7 +38,7 @@ def source(config, manifest):
     commit = git(root, "rev-parse", "HEAD")
     require(git(root, "rev-parse", "--verify", f"refs/tags/{version}^{{commit}}") == commit,
             "version tag does not resolve to HEAD")
-    if os.getenv("GITHUB_ACTIONS") == "true":
+    if not verify_only and os.getenv("GITHUB_ACTIONS") == "true":
         require(root == Path.cwd().resolve() and os.getenv("GITHUB_REF") == "refs/tags/" + version
                 and os.getenv("GITHUB_SHA") == commit, "CI tag or commit mismatch")
     require(not git(root, "status", "--porcelain", "--untracked-files=all"), "dirty working tree")
@@ -43,6 +48,65 @@ def source(config, manifest):
                 git(root, "rev-parse", "HEAD:" + relative.as_posix()) ==
                 git(root, "hash-object", "--no-filters", str(path)), f"uncommitted {path.name}")
     return commit
+
+
+def pinned_inputs(config, source_map):
+    require(digest(config) == source_map["sources_sha256"] and
+            digest(config.with_name("policy.json")) == source_map["policy_sha256"],
+            "product inputs changed after assembly")
+
+
+def check_plan_pin(source_map):
+    approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
+    if approved:
+        require(source_map and approved == source_map["sources_sha256"],
+                "expected the approved sources.json digest, check KIT_APPROVED_SOURCES_SHA256")
+    return bool(approved)
+
+
+def attestation(args, config, project, loaded, source_map):
+    from . import cosign
+    manifest, _ = loaded
+    verify_only = args.command == "verify-attestation"
+    if not check_plan_pin(source_map) and source_map and not verify_only:
+        warn("No approved sources.json digest supplied. Check review references before signing.")
+    repository, builder = repository_slug(args.repository), provenance.parse_builder(args.builder)
+    archive = args.archive
+    bundle = args.bundle or archive.with_name(archive.name + ".sigstore.json")
+
+    def inspect():
+        commit = source(config, manifest, verify_only=verify_only)
+        require(load_project(project, verify_only=verify_only) == loaded, "inputs changed after loading")
+        if source_map:
+            pinned_inputs(config, source_map)
+        checksum = verify(archive, project, manifest, "candidate")
+        release = provenance.describe(project, manifest, commit, checksum, source_map)
+        require(archive.name == release.archive, f"expected an archive named {release.archive}")
+        return release
+
+    if verify_only:
+        authenticated = cosign.verify(archive, bundle.read_bytes(), args.public_key)
+        release = inspect()
+        run = provenance.check_statement(authenticated, release, repository, builder)
+        print("Verified signed provenance. ZIP SHA-256", release.zip_sha256)
+        if run:
+            print("Signer recorded", run)
+        return
+    require(bundle.parent.is_dir(), "missing directory for the bundle")
+    require(not bundle.exists() and not bundle.is_symlink(), f"{bundle} already exists")
+    release = inspect()
+    run = provenance.check_receipt(release, args.evidence, repository, builder)
+    check_review_evidence(manifest, args.evidence)
+    statement = provenance.statement(release, repository, builder, run)
+    signed = cosign.sign(archive, statement, args.key, args.public_key)
+    require(inspect() == release, "release changed while signing")
+    with tempfile.TemporaryDirectory(dir=bundle.parent) as temp:
+        staged = Path(temp) / "bundle"
+        staged.write_bytes(signed)
+        os.link(staged, bundle)
+    print("Signed provenance. Human approval still required. ZIP SHA-256", release.zip_sha256)
+    print("Claimed source", provenance.GITHUB + repository, release.version, release.commit)
+    print(bundle)
 
 
 def arguments(argv):
@@ -77,6 +141,19 @@ def arguments(argv):
     check = sub.add_parser("verify", help="compare a ZIP with the trusted local project")
     check.add_argument("archive", type=Path)
     check.add_argument("--demo", action="store_true")
+    for name, description in (
+            ("attest", "sign the provenance of a verified candidate with an offline key"),
+            ("verify-attestation", "check signed provenance against the trusted checkout")):
+        signed = sub.add_parser(name, help=description)
+        signed.add_argument("archive", type=Path)
+        signed.add_argument("--repository", required=True, metavar="OWNER/PRODUCT")
+        signed.add_argument("--builder", required=True, metavar="local|OWNER/KIT@COMMIT")
+        signed.add_argument("--public-key", type=Path, required=True)
+        signed.add_argument("--bundle", type=Path, help="defaults to ARCHIVE.sigstore.json")
+        if name == "attest":
+            signed.add_argument("--key", type=Path, required=True)
+            signed.add_argument("--evidence", type=Path, required=True,
+                                help="private directory of the candidate")
     return parser.parse_args(argv)
 
 
@@ -84,7 +161,13 @@ def process(args, project, source_map=None):
     command = args.command
     output = args.out / command
     config = args.sources or project / "release.json"
-    manifest, policy = load_project(project, refresh=command == "lock")
+    verify_only = command in ("verify", "verify-attestation")
+    manifest, policy = load_project(project, refresh=command == "lock", verify_only=verify_only)
+    if verify_only and policy["exceptions"]:
+        today, expired = exception_expiry(policy)
+        if expired:
+            noun = "exception" if expired == 1 else "exceptions"
+            warn(f"{expired} expired policy {noun} as of {today} UTC. Review before reuse.")
     if command == "lock":
         require(not config.is_symlink(), "refusing to write through a link")
         config.write_bytes((json.dumps(manifest, indent=2) + "\n").encode())
@@ -99,17 +182,17 @@ def process(args, project, source_map=None):
         value = verify(args.archive, project, manifest, "demo" if args.demo else "candidate")
         print("Verified members against the selected inventory. ZIP SHA-256", value)
         return
+    if command in ("attest", "verify-attestation"):
+        attestation(args, config, project, (manifest, policy), source_map)
+        return
     require(not output.exists() and not output.is_symlink(),
             f"{output} already exists, archive previous evidence or choose a new --out")
     require(not output.resolve().is_relative_to((project / "payload").resolve()),
             "output cannot be inside the payload")
     if command == "candidate":
         commit = source(config, manifest)
-        approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
-        if approved:
-            require(source_map and approved == source_map["sources_sha256"],
-                    "expected the approved sources.json digest, check KIT_APPROVED_SOURCES_SHA256")
-        elif source_map:
+        approved = check_plan_pin(source_map)
+        if source_map and not approved:
             warn("No approved sources.json digest supplied. Check review references before release.")
     output.mkdir(parents=True)
     private = output / "private"
@@ -119,9 +202,7 @@ def process(args, project, source_map=None):
     elif source_map:
         start_evidence(private, source_map)
     if source_map:
-        require(digest(config) == source_map["sources_sha256"] and
-                digest(config.with_name("policy.json")) == source_map["policy_sha256"],
-                "product inputs changed after assembly")
+        pinned_inputs(config, source_map)
         recorded = private / "source-map.json"
         require(not recorded.is_symlink() and recorded.is_file() and
                 recorded.read_bytes() == encode(source_map), "private source map changed")
@@ -136,17 +217,8 @@ def process(args, project, source_map=None):
         staging = Path(temp) / "bundle"
         path, checksum = build(staging, project, manifest, command)
         if command == "candidate":
-            receipt = {"commit": commit, "version": manifest["version"],
-                       "created_utc": datetime.now(timezone.utc).isoformat(),
-                       "release_sha256": digest(project / "release.json"),
-                       "policy_sha256": digest(project / "policy.json"),
-                       "reviews_sha256": digest(private / "reviews.json"),
-                       "zip_sha256": checksum, "run_id": os.getenv("GITHUB_RUN_ID"),
-                       "status": "candidate awaiting human approval"}
-            if source_map:
-                receipt["source_map_sha256"] = digest(private / "source-map.json")
-                receipt["sources_sha256"] = source_map["sources_sha256"]
-                receipt["sources_pin_verified"] = bool(approved)
+            release = provenance.describe(project, manifest, commit, checksum, source_map)
+            receipt = provenance.make_receipt(release, private, approved)
             (private / "receipt.json").write_bytes(encode(receipt))
         staging.rename(output / "bundle")
     print(output / "bundle" / path.name, checksum)
@@ -196,5 +268,6 @@ def cli(argv=None):
 if __name__ == "__main__":
     try:
         cli()
-    except (ValueError, KeyError, TypeError, OSError, BadZipFile, subprocess.SubprocessError) as err:
+    except (ValueError, KeyError, TypeError, OSError, RuntimeError, BadZipFile, zlib.error,
+            subprocess.SubprocessError) as err:
         sys.exit(f"STOP: {err}")

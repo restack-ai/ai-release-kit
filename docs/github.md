@@ -17,6 +17,8 @@ The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` 
 | `with.candidate_on_tag` | Assurance only. Optional boolean, default `true`. Existing consumers that omit it keep building candidates on `v*` tag pushes. With `false`, tag pushes still run the checks and scan, and `artifact_id` is empty. |
 | `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
 | `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push with `candidate_on_tag` enabled. Empty in all other runs. Use only from a downstream job that declares `needs: assurance`. |
+| `needs.assurance.outputs.bundle_name` | Candidate ZIP filename inside the artifact, available from v0.3.0. Empty for scans. |
+| `needs.assurance.outputs.bundle_sha256` | Lowercase SHA-256 of that ZIP, available from v0.3.0. Empty for scans. |
 | `needs.handoff.outputs.artifact_id` | The same ID after the caller template's `handoff` job checks its format. Use this value in a [separate publisher](#hand-off-a-candidate). |
 
 Pass the settings as workflow inputs. The caller's workflow-level environment variables do not propagate to reusable workflows. A nonempty, literal `sources` input keeps a missing variable from silently selecting the single-project example. Prefer this in production. The `uses` reference must be a literal. Check both repositories’ Actions settings for access to the referenced workflows and Actions. The caller's repository token grants read-only contents access.
@@ -52,7 +54,7 @@ The upload finishes before the workflow can check its ID. If the ID is missing o
 
 ### Differences from v0.2.0 and v0.2.1
 
-| Behavior | `v0.2.0` and `v0.2.1` | `v0.2.2` |
+| Behavior | `v0.2.0` and `v0.2.1` | Since `v0.2.2` |
 | --- | --- | --- |
 | Kit files | Checked out with the caller's token. A call from another repository needs a public kit. | Staged through `$/`. The kit can be public or shared privately. |
 | `candidate_on_tag` | Not declared. Every `v*` tag push attempts a candidate. Remove the input from the caller when you pin these tags. | Optional, default `true`. |
@@ -63,6 +65,8 @@ The upload finishes before the workflow can check its ID. If the ID is missing o
 
 ### Execution boundary
 
+The standard caller and the optional [attested caller](#sign-candidates-with-github-attestations) use the same two assurance jobs. For a release handoff, require a successful result and the [expected IDs](#use-the-ids). A ZIP name and digest can be available before an upload completes.
+
 Both jobs stage the kit and check out the caller in separate locations. The platform supplies the kit's repository and exact revision via `job.workflow_repository` and `job.workflow_sha`. The job stops if those fields are unavailable. This version targets GitHub.com hosted runners. GitHub Enterprise Server does not expose these fields or support `$/`.
 
 - Unit tests run in the staged kit, with no consumer-specific kit settings. Run your application's tests in a separate job.
@@ -72,13 +76,112 @@ Both jobs stage the kit and check out the caller in separate locations. The plat
 
 See GitHub's [job context and workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context), [workflow inputs and outputs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows), [caller permissions and YAML anchors](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations) and [secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
+## Sign candidates with GitHub attestations
+
+This opt-in workflow adds a signed SLSA build provenance attestation to each candidate. GitHub Actions supplies the signing identity, so you store no signing key. The kit claims no SLSA level for the result.
+
+To keep release details out of GitHub's signing service, use [private provenance](provenance.md) instead. You sign offline with your own key, and nothing goes to a public log. The verifier then needs your public key from a trusted channel.
+
+### Check the plan and what becomes public
+
+- Public repositories can use attestations on every current GitHub plan. Private and internal repositories [need GitHub Enterprise Cloud](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations). GitHub Enterprise Server is not supported.
+- **A public repository signs in public, and you cannot undo it.** GitHub writes the attestation to [an immutable, publicly readable transparency log](https://docs.github.com/en/actions/concepts/security/artifact-attestations). Deleting the attestation on GitHub does not remove the log entry. Treat the ZIP name, its digest, the repository names, the workflow paths, the tag and the commit as permanently public.
+- A private repository uses GitHub's own Sigstore instance, which has no transparency log.
+
+Test tags in a public repository also leave permanent log entries. Decide who approves this before you add the workflow.
+
+For private repositories on GitHub Free, Pro or Team, keep the standard caller and use [private provenance](provenance.md). An unsupported signing request cannot produce a usable attestation. Since the candidate upload runs first, an unsigned artifact may still be available after a signing failure.
+
+### Add the attested caller
+
+Pin a kit revision that contains `reusable-attested.yml`. It is available from `v0.3.0`.
+
+1. In the standard caller, `.github/workflows/assurance.yml`, delete the `tags: ['v*']` line. Keep the pull request, branch and manual triggers. If both callers run on tags, each one builds its own candidate and only one is signed.
+2. Copy [the attested caller template](../templates/caller-attested.yml) to `.github/workflows/release.yml` in the same repository.
+3. Replace `YOUR-ORG/ai-release-kit` and `REPLACE_WITH_REVIEWED_COMMIT_SHA`. Use the same reviewed 40-character commit in both callers.
+4. Set the same `project` or `sources` input in both callers. The attested workflow always builds a candidate on a `v*` tag, so it has no `candidate_on_tag` input.
+5. Move any publisher that depends on the standard `handoff` job into the attested caller and [use its IDs](#use-the-ids). The standard `handoff` job no longer runs on tags.
+6. Before you merge, try both callers in a test repository with a disposable version tag. [Verify the signed ZIP](#verify-the-signed-zip) there. The kit's offline tests do not contact GitHub's signing service.
+
+### What is signed
+
+The signed subject is the inner `*-candidate.zip` file, identified by its name and SHA-256. GitHub packs that ZIP, its checksum file and `sbom.cdx.json` into an outer artifact named `candidate-RUN_ID-ATTEMPT`. The outer artifact has a different digest and is not signed. The SBOM copy inside the candidate ZIP is covered by the ZIP digest.
+
+Before the upload, the workflow checks that the bundle directory contains exactly those three files. The checksum file and the private receipt must match the ZIP, and the standalone SBOM must be identical to the copy inside it.
+
+Private reports and the sealed evidence artifact are not signed or sent to the signing service. The signing job receives only the artifact ID, the ZIP name and the ZIP digest.
+
+The attestation identifies the workflow, repository and commit that signed the ZIP. It does not record human approval or show that the contents are safe.
+
+### Permission boundaries
+
+| Job | Token permissions | Work |
+| --- | --- | --- |
+| Caller job `attested` | `attestations: write`, `contents: read`, `id-token: write` | Sets the upper limit for the called workflow. Runs no steps. |
+| Called job `produce` | `contents: read` | Tests, scans, builds and uploads the candidate. |
+| Called job `attest` | `attestations: write`, `id-token: write` | Checks the reported subject and signs it. Does not check out code or download the candidate. |
+
+The pinned kit commit decides how these permissions are used. Review it before you change the pin. If a cloud provider trusts identity tokens from this repository, restrict that trust to your deployment workflow.
+
+### Use the IDs
+
+| Result | `artifact_id` | `attestation_id` |
+| --- | --- | --- |
+| Candidate built and signed | Positive decimal ID | Positive decimal ID |
+| Run without a version tag push | Empty | Empty |
+| Candidate, subject check or signing failed | Empty, and the run fails | Empty, and the run fails |
+
+A publisher must require a successful `attested` job and both IDs. If you widen the caller's triggers, a branch or manual run can succeed with empty IDs. This condition skips the publisher in that case.
+
+```yaml
+needs: attested
+if: needs.attested.result == 'success' && needs.attested.outputs.artifact_id != '' && needs.attested.outputs.attestation_id != ''
+```
+
+Select the artifact by `needs.attested.outputs.artifact_id`. Leave out `always()` and similar status overrides. Grant publication permissions to the publisher job only. It must still verify the ZIP and the human approval.
+
+The upload finishes before signing starts. After a signing failure, users with access to the run can still download the unsigned candidate for up to seven days. If only the final ID check fails, an attestation may already exist. Rerunning the signing job creates another attestation.
+
+### Verify the signed ZIP
+
+Use GitHub CLI and sign in with `gh auth login`. For a private product, the account needs read access to the repository. The command below was checked against the options in version 2.108.0.
+
+Take the repositories, commits and version from your release review. Do not copy them from the run or the downloaded artifact. For an annotated tag, use the full commit SHA it points to as `PRODUCT_COMMIT`. Replace every placeholder, then run the commands in an empty directory.
+
+```bash
+PRODUCT_REPO=YOUR-ORG/YOUR-PRODUCT
+PRODUCT_COMMIT=REPLACE_WITH_REVIEWED_PRODUCT_COMMIT_SHA
+KIT_REPO=YOUR-ORG/ai-release-kit
+KIT_COMMIT=REPLACE_WITH_REVIEWED_COMMIT_SHA
+VERSION=v1.0.0
+ZIP="YOUR-RELEASE-NAME-$VERSION-candidate.zip"
+RUN_ID=REPLACE_WITH_RUN_ID
+ARTIFACT="candidate-$RUN_ID-1"
+
+gh run download "$RUN_ID" --repo "$PRODUCT_REPO" --name "$ARTIFACT"
+
+gh attestation verify "$ZIP" \
+  --repo "$PRODUCT_REPO" \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --source-ref "refs/tags/$VERSION" \
+  --source-digest "$PRODUCT_COMMIT" \
+  --signer-workflow "$KIT_REPO/.github/workflows/reusable-attested.yml" \
+  --signer-digest "$KIT_COMMIT" \
+  --deny-self-hosted-runners
+```
+
+`gh run download` extracts the outer artifact into the current directory. If the candidate was built on a later attempt, change the `1` at the end of `ARTIFACT`.
+
+The verification passes only if the reviewed kit commit signed this ZIP on a GitHub-hosted runner, for the expected repository, tag and product commit. If `gh attestation verify` returns a nonzero exit code, do not publish or use the ZIP. The command fetches the attestation over HTTPS, so it needs network access.
+
 ## Before enabling public workflows
 
+- In the kit repository, also require `cosign-tests` on pull requests. This job runs on the unconfigured kit. Consumer repositories using the standard caller do not run it.
 - Decide who owns the repository and confirm the right to publish the code, license, notices, example data and model artifacts. This starter uses Apache-2.0 for its original contents. Third-party material retains its own licenses.
 - Keep secrets, private URLs, embargoed details, proprietary assets and restricted datasets outside the repository. Treat Actions logs and uploaded artifacts as public. An ignored directory is only a local convenience.
 - Enable private vulnerability reporting and verify the contact route in [SECURITY.md](../SECURITY.md). Copy [the ownership example](../templates/CODEOWNERS.example) to `.github/CODEOWNERS` after replacing all placeholders with real accounts or teams.
 - Configure rules for your default branch and `v*` tags. Require the check and scan jobs, owner reviews for workflow and policy changes, and restricted tag creation. For privileged releases, require an independent decision. Test the rules with a harmless pull request.
-- Default to GitHub-hosted ephemeral runners for untrusted contributions. Do not provide deployment credentials to pull requests. The included workflows request read-only repository contents, disable persisted checkout credentials and pin external Actions to full commit SHAs.
+- Default to GitHub-hosted ephemeral runners for untrusted contributions. Do not provide deployment credentials to pull requests. The included workflows request read-only repository contents, disable persisted checkout credentials and pin external Actions to full commit SHAs. Only the opt-in [attested workflow](#permission-boundaries) requests write permissions, to sign candidates.
 - Ensure staged files are present on both runners. External or private build inputs require an explicit trusted staging step with digest verification. Protect the caller, source pins, policy and kit update process through review rules.
 
 ## Trigger behavior
@@ -159,7 +262,13 @@ The hosted runner discards local reports when the job ends. To keep an encrypted
 ```bash
 umask 077
 gpg --output evidence.tar --decrypt evidence.tar.gpg
-tar -tf evidence.tar
+tar -tvf evidence.tar
+```
+
+For a candidate, check the file list against the expected reports. Reject links, absolute paths and unexpected entries. Extract the reviewed archive into a new private directory. For [offline signing](provenance.md#sign-a-real-release), use `--evidence evidence` from its parent directory.
+
+```bash
+mkdir -m 700 evidence && tar --no-same-owner --no-same-permissions -xf evidence.tar -C evidence
 ```
 
 Only `evidence.tar.gpg` enters the sealed artifact. The workflows also attempt to seal partial reports after a failed candidate scan or monitoring check. An absent key emits a warning when records exist. Encryption or upload failure blocks the candidate upload. Pull requests, branch pushes, manual assurance runs and tag pushes with candidates disabled do not export evidence.
@@ -172,8 +281,8 @@ Keep a record of final sign-off, the source commit, tag, build inputs, CI run, r
 
 1. Add secret scanning, static analysis, separate build-tool inventory, model evaluation and data checks as required checks on pull requests.
 2. Add signature or attestation checks for upstream sources. A matching commit and content hash establish the selected bytes. Publisher identity requires a separate trusted check.
-3. Add a protected publishing job that verifies the exact candidate digest and human approval. Limit write and identity permissions to that job. Consider GitHub artifact attestations or Sigstore and document verification for users.
+3. Add a protected publishing job that verifies the exact candidate digest and human approval. Limit publication permissions to that job. Require [a verified attestation](#verify-the-signed-zip) or [private provenance](provenance.md), and document verification for users.
 4. Add per-platform image reconciliation, model registry audit records and deployment rollback tests for a hosted inference service.
 5. Route monitoring failures to a private incident process. Record triage decisions and publish an advisory or VEX document when justified.
 
-Review Action updates from Dependabot. Also review scanner versions and archive hashes in the installer, schema revisions and wheel hashes. Test an update with a representative image, a real package inventory and a known safe synthetic finding before merging it.
+Review Action updates from Dependabot. Check the pinned versions and SHA-256 hashes in the [scanner installer](../tools/install-scanners.sh) and [Cosign installer](../tools/install-cosign.sh), along with schema revisions and wheel hashes. Test scanner updates with a representative image, a real package inventory and a known safe synthetic finding. Run the [live signing tests](../CONTRIBUTING.md#local-checks) before merging a Cosign update.

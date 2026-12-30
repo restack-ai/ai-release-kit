@@ -20,6 +20,19 @@ Run `python3 tools/check_scanner_coverage.py` with the pinned Syft and
 `python3 -m releasekit scan` before merging scanner or inventory changes.
 Choose a fresh output directory on subsequent runs. See [GitHub setup](docs/github.md) for schema checks.
 
+The default suite skips real Cosign operations. For changes to signing, run the
+full suite with a reviewed Cosign v3.1.7 and check that no tests were skipped.
+On Linux x86_64 the following installer needs network access and a new directory.
+The tests use disposable keys and run offline.
+
+```bash
+mkdir -p out
+bash tools/install-cosign.sh "$PWD/out/cosign"
+PATH="$PWD/out/cosign:$PATH" KIT_TEST_COSIGN=1 python3 -m unittest discover -s tests -v
+```
+
+Repeat the [signing checks](docs/validation.md#signing-checks) with real candidates.
+
 For changes to tag handling or uploads, run the focused tests on Linux.
 
 ```bash

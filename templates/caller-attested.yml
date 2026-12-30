@@ -1,0 +1,21 @@
+# Remove the tag trigger from caller.yml before enabling this workflow.
+# Private repositories need GitHub Enterprise Cloud. Public repositories log the subject publicly.
+# Replace YOUR-ORG and the commit SHA before use.
+name: Attested release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  attested:
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    uses: YOUR-ORG/ai-release-kit/.github/workflows/reusable-attested.yml@REPLACE_WITH_REVIEWED_COMMIT_SHA
+    with:
+      project: project
+      # sources: product/sources.json

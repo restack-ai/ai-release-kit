@@ -16,6 +16,21 @@ A maintainer acknowledges receipt privately, assesses affected builds and coordi
 
 Run the tool in a trusted checkout on an isolated machine. Treat release manifests, workflow code, scanner binaries and policy as trusted inputs only after review. Do not run arbitrary pull request code with production access. The ZIP checker compares contents to a local checkout. It cannot authenticate its own source code or distinguish approved changes from unauthorized edits to the trusted baseline.
 
+## Signing trust
+
+Signing is optional. A valid signature shows that the key holder or GitHub workflow signed the recorded claims about one ZIP. It does not show human approval, safe contents or an SLSA level.
+
+For [private provenance](docs/provenance.md), apply these rules.
+
+- Keep the private key and its password outside the repository, CI, candidate files and evidence. Sign on a trusted machine with a reviewed Cosign binary.
+- Distribute the public key through a trusted channel, separate from the ZIP and signature file. A key supplied with the download cannot establish who signed it.
+- Take the product repository, version tag and builder from the release review. For a GitHub build, name the exact kit repository and commit. Never copy these values from the files you are checking.
+- Protect the private evidence until signing. `attest` compares the receipt with the candidate and checkout, but the receipt is unsigned. Someone who can rewrite all the private records can change the recorded run or builder. For a `local` build, the repository and builder are the signer's own assertions.
+- Review the signature file before you share it. It names the product repository, tag, commits, file digests and kit version. Multi-repository builds include component IDs and commits. Local build identifiers use repository-neutral URNs. For a GitHub build it also names the kit repository and commit, workflow and run. The kit never uploads it.
+- Replace the trusted public key if the private key is lost or exposed. The signature has no trusted timestamp, so it cannot prove that signing happened before the exposure.
+
+[GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) rely on GitHub's identity and signing service instead of your key. For a public repository, the ZIP name, digest, repository names, workflow paths, tag and commit enter a permanent public log. Deleting the attestation does not remove that entry. Approve this disclosure before the first test tag.
+
 ## Cross-repository inputs
 
 Admit only approved public source repositories to the product plan. Keep sensitive
