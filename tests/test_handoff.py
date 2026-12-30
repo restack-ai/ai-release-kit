@@ -59,6 +59,18 @@ class HandoffTest(unittest.TestCase):
                     self.assertNotEqual(code, 0, "invalid ID was accepted")
                     self.assertEqual(output, "", "rejected ID still wrote an output")
 
+    def test_handoff_requires_a_tag_push_and_an_id_from_assurance(self):
+        caller = CALLER.read_text(encoding="utf-8")
+        handoff = re.search(r"(?m)^  handoff:\n((?:    .*\n)+)", caller)
+        self.assertIsNotNone(handoff)
+        lines = [line.strip() for line in handoff[1].splitlines()]
+        self.assertIn("needs: assurance", lines)
+        self.assertIn("permissions: {}", lines)
+        condition, = [line.removeprefix("if: ") for line in lines if line.startswith("if: ")]
+        self.assertCountEqual([part.strip() for part in condition.split("&&")],
+                              ["github.event_name == 'push'", "github.ref_type == 'tag'",
+                               "needs.assurance.outputs.artifact_id != ''"])
+
     def test_each_job_publishes_only_its_checked_id(self):
         for path, source in ((PRODUCER, "steps.upload.outputs.artifact-id"),
                              (CALLER, "needs.assurance.outputs.artifact_id")):

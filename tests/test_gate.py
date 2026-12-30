@@ -69,6 +69,9 @@ def script(path, body):
 class WorkflowContractTest(unittest.TestCase):
     def test_kit_opts_in_only_with_a_project_or_sources(self):
         caller = (WORKFLOWS / "assurance.yml").read_text(encoding="utf-8")
+        settings = {line.strip() for line in caller.splitlines()}
+        self.assertIn("project: ${{ vars.KIT_PROJECT || 'examples/linear' }}", settings)
+        self.assertIn("sources: ${{ vars.KIT_SOURCES || '' }}", settings)
         conditions = re.findall(r"(?m)^ +candidate_on_tag: *\$\{\{ *([^}]+)\}\} *$", caller)
         self.assertEqual(len(conditions), 1)
         self.assertCountEqual([part.strip() for part in conditions[0].split("||")],
@@ -99,6 +102,17 @@ class WorkflowContractTest(unittest.TestCase):
         paths = re.findall(r"(?m)^            (\S.*)$", upload)
         self.assertCountEqual(paths, ["${{ runner.temp }}/result/candidate/bundle/" + name
                                       for name in ("*.zip", "*.zip.sha256", "sbom.cdx.json")])
+
+    def test_evidence_upload_requires_a_sealed_archive_even_on_failure(self):
+        for name in ("reusable-assurance.yml", "reusable-monitor.yml"):
+            with self.subTest(name):
+                workflow = (WORKFLOWS / name).read_text(encoding="utf-8")
+                steps = re.split(r"(?m)^      - ", workflow)
+                retain, = [step for step in steps if "name: sealed-" in step]
+                lines = [line.strip() for line in retain.splitlines()]
+                self.assertIn("if: ${{ !cancelled() && steps.seal.outputs.sealed == 'true' }}", lines)
+                self.assertEqual([line for line in lines if line.startswith("path:")],
+                                 ["path: ${{ runner.temp }}/evidence.tar.gpg"])
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("git"),
