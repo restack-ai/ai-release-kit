@@ -6,7 +6,15 @@ A starter repository for teams shipping AI software. Build one CycloneDX 1.6 bil
 
 The included example is a Python predictor with a local library and a two-parameter model. It runs offline. The live path adds Syft for package discovery and Grype for vulnerability checks. The CLI uses the Python standard library. No commercial account, cloud platform or organizational directory is required.
 
-## What changed in 0.2.0
+## What changed in 0.2.1
+
+**Rescan mixed-language releases made with earlier versions.** A local Syft setting could limit discovery to one ecosystem. Run `scan` against the original payload and reconcile the packages. Rescanning an old SBOM alone cannot recover missing entries.
+
+The kit now isolates scanner settings and checks the catalogers requested by Syft. Run `python3 tools/check_scanner_coverage.py` with the pinned Syft on your path to test Python and npm detection together.
+
+See [GitHub setup](docs/github.md) to pin a reviewed product plan, encrypt private evidence, or require at least one supported release.
+
+## Multi-repository releases
 
 The [offline multi-repository example](examples/multi-repo/README.md) creates two component repositories and a tagged product repository. A product maintainer selects exact commits. The kit combines the reviewed files into one release and keeps a private map of the sources. The same bytes and declared components give the same public archive as the single-project example.
 
@@ -78,7 +86,7 @@ The diagram includes human decisions. Automation checks file integrity, declared
 | Check current software | `scan` | Live component reports under `out/scan/private/` |
 | Prepare a tagged release | `candidate` | Verified bundle plus separate local review evidence |
 | Compare a candidate | `verify path/to/archive.zip` | Checks against trusted project files and regenerated SBOM |
-| Follow supported releases | `monitor` | Rechecks enrolled SBOMs with Grype |
+| Follow supported releases | `monitor --require-enrolled` | Rechecks enrolled SBOMs with Grype and fails on an empty index |
 
 ## What is covered
 

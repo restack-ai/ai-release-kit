@@ -13,10 +13,12 @@ python3 -m releasekit --out out/rehearsal demo
 python3 -m releasekit verify --demo out/rehearsal/demo/bundle/*.zip
 ```
 
-Python 3.11+ and Git are enough for the offline suite. It uses temporary local
-Git repositories and synthetic scanner reports. Run the live scan separately
-before merging scanner or inventory changes. Use a fresh output directory on
-subsequent runs. See [GitHub setup](docs/github.md) for schema checks.
+Python 3.11+ and Git run the core offline tests. They use temporary repositories
+and synthetic scanner reports. The CI evidence tests require Bash. The encryption
+round trip also requires GnuPG, gpgconf and tar. Check the test output for skips.
+Run `python3 tools/check_scanner_coverage.py` with the pinned Syft and
+`python3 -m releasekit scan` before merging scanner or inventory changes.
+Choose a fresh output directory on subsequent runs. See [GitHub setup](docs/github.md) for schema checks.
 
 ## Review expectations
 

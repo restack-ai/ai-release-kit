@@ -1,10 +1,12 @@
-# AI Release Kit v0.2.0 한국어 안내
+# AI Release Kit v0.2.1 한국어 안내
 
 [English](README.md) · [팀별 역할](docs/operations.md) · [입력 형식](docs/profile.md) · [GitHub 설정](docs/github.md)
 
 AI 서비스를 만드는 팀이나 오픈소스 유지관리자가 배포 파일, 소프트웨어 의존성, 모델 가중치를 한 릴리스 단위로 확인할 수 있는 시작 프로젝트입니다. 제품마다 저장소를 몇 개 쓰든 실제로 함께 전달하는 구성요소를 기준으로 CycloneDX 1.6 SBOM을 만듭니다.
 
 예제 제품 `scalar-predictor v1.0.0`은 추론 앱 `1.2.0`, 앱에 포함된 라이브러리 `0.4.0`, 모델 `0.2.0`을 함께 배포합니다. 모델 버전만 바뀌어도 제품의 새 릴리스에서 어떤 가중치를 사용했는지 확인할 수 있습니다.
+
+**이전 버전으로 여러 언어를 함께 배포했다면 원본 파일을 다시 검사하세요.** Syft 환경 설정에 따라 일부 패키지가 목록에서 빠질 수 있었습니다. v0.2.1의 `scan`으로 원본 배포 파일을 검사하고 검토한 목록과 대조하세요. 기존 SBOM만 재검사하면 누락된 항목을 발견할 수 없습니다.
 
 ## 1. 오프라인으로 실행하기
 
@@ -50,6 +52,7 @@ export KIT_PROJECT=project
 mkdir -p out
 bash tools/install-scanners.sh "$PWD/out/scanners"
 export PATH="$PWD/out/scanners:$PATH"
+python3 tools/check_scanner_coverage.py
 python3 -m releasekit inventory project/payload/runtime
 python3 -m releasekit scan
 ```
@@ -74,7 +77,21 @@ python3 -m releasekit scan
 1. 두 파일을 제품 저장소의 `.github/workflows/` 아래로 복사합니다. 예시의 조직·저장소와 커밋 자리표시자를 실제 키트 저장소와 검토된 40자리 커밋 SHA로 바꿉니다.
 2. 단일 프로젝트라면 `project`에 프로젝트 디렉터리를 지정합니다. 여러 저장소를 결합한다면 `sources`에 제품 저장소 안의 `product/sources.json` 같은 경로를 지정합니다. 공통 정책은 그 파일과 같은 디렉터리에 둡니다.
 3. 각 구성요소 저장소에는 `component.json`과 `files/`를 함께 커밋합니다. `python3 -m releasekit export-component runtime --dest out/app-input`으로 예제 형식을 확인할 수 있습니다. 제품 명세는 구성요소별로 출처와 커밋을 고정합니다.
-4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록은 `{}`입니다. GitHub 실행기의 임시 파일은 장기 보관되지 않으므로 비공개 증적 보관 위치도 정하세요.
+4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록 `{}`은 경고를 표시합니다. 운영 환경에서는 `python3 -m releasekit monitor --require-enrolled`로 미등록 상태를 실패 처리할 수 있습니다.
+
+### 제품 저장소의 선택 설정
+
+GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
+
+| 변수 | 값과 동작 |
+| --- | --- |
+| `KIT_APPROVED_SOURCES_SHA256` | 별도로 검토한 `sources.json`의 SHA-256 소문자 64자입니다. 값이 다르거나 단일 저장소 모드로 바뀌면 후보 생성을 중단합니다. |
+| `KIT_EVIDENCE_PUBLIC_KEY` | 검토팀의 ASCII 형식 OpenPGP 공개키 전문입니다. 태그 검사와 모니터링의 내부 증적을 암호화해 별도 아티팩트로 저장합니다. 개인키는 검토팀이 오프라인으로 보관합니다. |
+| `KIT_REQUIRE_ENROLLED` | `true`로 설정하면 기본 호출 워크플로와 호출 템플릿에서 빈 지원 목록을 실패 처리합니다. |
+
+승인 해시를 지정하지 않은 다중 저장소 후보는 경고를 내고 영수증에 `sources_pin_verified: false`를 남깁니다. 해시 일치는 명세가 검토본과 같다는 뜻입니다. 검토자의 신원과 승인 권한은 별도로 확인해야 합니다.
+
+공개키를 설정하지 않으면 내부 증적은 작업 종료 시 사라집니다. 공개키가 잘못되어 암호화에 실패하면 후보를 업로드하지 않습니다. 암호화된 아티팩트도 저장소 읽기 권한이 있는 사람이 내려받을 수 있습니다. 보관 기한 내에 보호된 저장소로 옮기고 [복원 방법](docs/github.md#evidence-and-approval)을 확인하세요.
 
 외부 저장소에서 호출하는 예시는 공개 GitHub.com 저장소와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 배포자 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
 
@@ -92,8 +109,8 @@ python3 -m releasekit scan
 
 호스팅 서비스는 이미지 다이제스트, 모델 리비전, 실제 배포 설정을 배포 기록에 함께 남기세요. 외부 API로만 호출하는 모델은 제공자와 모델 식별자, 데이터 전송 조건을 별도 기록합니다. 이 도구는 운영 환경 자동 조회, 모델의 악성 동작 탐지, 법적 적합성 판정을 수행하지 않습니다.
 
-## 6. v0.2.0 검증 범위
+## 6. v0.2.1 검증 범위
 
-Python 3.12와 3.13에서 테스트 52개가 각각 통과했습니다. 같은 입력으로 단일 저장소와 다중 저장소에서 생성한 배포 ZIP의 SHA-256이 일치했습니다. PR과 태그 실행 4개 시나리오, 모니터링 6개 시나리오는 모의 스캐너를 사용해 로컬에서 검증했습니다.
+Python 3.11, 3.12, 3.13에서 오프라인 테스트 62개가 각각 통과했습니다. 같은 입력으로 단일 저장소와 다중 저장소에서 만든 데모와 릴리스 후보의 ZIP, 공개 SBOM이 각각 일치했습니다. PR·태그 검사 4개와 모니터링 6개 시나리오를 로컬에서 모의 스캐너와 실제 Syft·Grype로 각각 검증했습니다.
 
-GitHub 호스팅 실행기, GitHub에서의 실제 소스 다운로드, Syft·Grype 실행 파일과 최신 취약점 DB를 이용한 검사는 별도로 확인해야 합니다. [검증 내역과 첫 실행 순서](docs/validation.md)를 참고하세요.
+GitHub 호스팅 실행기에서의 외부 호출, 권한 및 아티팩트 보관은 실제 제품 저장소에서 확인해야 합니다. [검증 내역과 첫 실행 순서](docs/validation.md)를 참고하세요.
