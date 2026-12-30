@@ -10,7 +10,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from .bundle import build, verify
-from .core import SEVERITIES, digest, encode, identity, load_project, read, require
+from .core import SEVERITIES, digest, encode, identity, load_project, read, require, start_evidence
 from .scanners import discover, monitor, review
 from .sources import assemble, export_component, fetch_sources
 
@@ -114,14 +114,17 @@ def process(args, project, source_map=None):
     output.mkdir(parents=True)
     private = output / "private"
     if command in ("scan", "candidate"):
-        review(project, manifest, policy, private)
+        review(project, manifest, policy, private, source_map=source_map)
         require(load_project(project) == (manifest, policy), "inputs changed during scan")
+    elif source_map:
+        start_evidence(private, source_map)
     if source_map:
         require(digest(config) == source_map["sources_sha256"] and
                 digest(config.with_name("policy.json")) == source_map["policy_sha256"],
                 "product inputs changed after assembly")
-        private.mkdir(exist_ok=True)
-        (private / "source-map.json").write_bytes(encode(source_map))
+        recorded = private / "source-map.json"
+        require(not recorded.is_symlink() and recorded.is_file() and
+                recorded.read_bytes() == encode(source_map), "private source map changed")
     if command == "scan":
         print("Live scan passed policy. Human review still required.")
         return

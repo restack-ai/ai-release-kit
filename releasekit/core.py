@@ -41,6 +41,12 @@ def encode(obj):
     return (json.dumps(obj, sort_keys=True, indent=2, allow_nan=False) + "\n").encode()
 
 
+def start_evidence(folder, source_map):
+    folder.mkdir(parents=True, exist_ok=False)
+    if source_map is not None:
+        (folder / "source-map.json").write_bytes(encode(source_map))
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
