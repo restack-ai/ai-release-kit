@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Release Kit vulnerability report</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf6; --panel: #f3f1ea; --line: #dedacf; --control: #858b8c;
+  --ink: #16232d; --muted: #55626a; --teal: #0f6570; --rust: #a33a1f; --amber: #80560d;
+  --critical: #0f2b47; --high: #1b5373; --medium: #3f7d99; --low: #6b9fb6; --negligible: #94b9c9;
+  --below: #a9a596;
+  --hatch: repeating-linear-gradient(135deg, var(--rust) 0 1.5px, transparent 1.5px 6px);
+  --sans: Inter, "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --serif: Charter, "Iowan Old Style", "Palatino Linotype", "Noto Serif", Georgia, serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding: 24px 0; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); overflow-wrap: anywhere; }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+h1, h2, h3, h4, p, dl, dd, ul { margin: 0; padding: 0; }
+h1, h2 { font-family: var(--serif); font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+h1 { font-size: 40px; line-height: 1.15; max-width: 24em; }
+h2 { font-size: 21px; line-height: 1.3; }
+h4 { font-size: 13px; margin-bottom: 2px; }
+ul { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+code { font: 12.5px/1.5 var(--mono); }
+.muted { color: var(--muted); }
+.alarm { color: var(--rust); }
+.small { font-size: 13px; }
+a { color: var(--teal); font-weight: 600; text-underline-offset: 3px; }
+[tabindex="-1"]:focus { outline: 0; }
+
+.masthead { background: var(--ink); color: #f5f3ec; }
+.masthead .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; min-height: 56px; padding-block: 10px; }
+.brand { display: flex; align-items: center; gap: 11px; margin-right: auto; font-size: 16px; font-weight: 650; letter-spacing: -.005em; }
+.private { display: inline-flex; align-items: center; gap: 7px; }
+.masthead .small { color: #d3d8d6; }
+.masthead .demo { padding: 0 8px; border: 1px solid #e08a66; border-radius: 3px; color: #f3b79d; }
+
+.lead { padding: 44px 0 32px; }
+.lead h1 span { display: inline-block; }
+.lead p { max-width: 72ch; margin: 12px 0; font-size: 16px; color: var(--muted); }
+
+.charts { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0 56px; padding: 24px 0 28px; border-top: 2px solid var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 6px 0 12px; font-size: 13px; color: var(--muted); }
+.bar-row { position: relative; display: grid; grid-template-columns: 160px minmax(0, 1fr) 80px; gap: 0 14px; align-items: center; min-height: 32px; }
+.bar-row.dated { grid-template-columns: 28% minmax(0, 1fr) 80px 88px; }
+.charts p { margin-top: 10px; }
+.bar-name { padding: 4px 0; border: 0; background: none; text-align: left; font-weight: 550; line-height: 1.3; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
+.bar-name:hover, .bar-name[aria-pressed=true] { color: var(--teal); text-decoration-color: currentColor; }
+.bar { display: flex; gap: 2px; height: 28px; align-items: center; }
+.segment { flex: 0 1 auto; min-width: 24px; height: 28px; padding: 6px 0; border: 0; background: none; }
+.segment::before { content: ""; display: block; height: 16px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge, transparent); forced-color-adjust: none; }
+.segment:last-child::before { border-radius: 0 4px 4px 0; }
+.segment:hover::before, .segment[aria-pressed=true]::before { height: 22px; margin: -3px 0; }
+.segment.faded::before { opacity: .28; }
+.segment:hover::after, .segment:focus-visible::after { content: attr(aria-label); position: absolute; z-index: 3; left: 0; bottom: calc(100% - 2px); max-width: 100%; padding: 5px 10px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 13px; line-height: 1.4; text-align: left; pointer-events: none; }
+#release-chart summary { width: fit-content; padding: 8px 0; cursor: pointer; color: var(--teal); font-weight: 600; }
+.unchecked { width: 100%; height: 16px; background: var(--hatch); box-shadow: inset 0 0 0 1px var(--rust); forced-color-adjust: none; }
+.total { font-variant-numeric: tabular-nums; font-weight: 600; }
+.swatch { display: inline-block; flex: none; width: 11px; height: 11px; margin-right: 8px; border-radius: 2px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--edge, transparent); forced-color-adjust: none; }
+.legend .swatch { margin-right: 6px; }
+[data-color=Critical] { --fill: var(--critical); }
+[data-color=High] { --fill: var(--high); }
+[data-color=Unknown] { --fill: var(--paper); --edge: var(--ink); }
+[data-color=Medium] { --fill: var(--medium); }
+[data-color=Low] { --fill: var(--low); --edge: #417085; }
+[data-color=Negligible] { --fill: var(--negligible); --edge: #517485; }
+[data-color=block] { --fill: var(--rust); }
+[data-color=review] { --fill: var(--below); --edge: #77725f; }
+
+.gaps { padding: 24px 0 32px; border-top: 1px solid var(--line); }
+.gaps ul { margin-top: 10px; }
+.gaps li { display: grid; grid-template-columns: 210px minmax(0, 1fr) minmax(0, 1.4fr); gap: 2px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
+.gaps li > :first-child { font-weight: 600; }
+.gaps details, .gaps dl { grid-column: 2 / -1; }
+.gaps dl { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 4px 24px; margin-top: 4px; font-size: 15px; }
+.gaps dt { color: inherit; }
+.gaps summary { width: fit-content; cursor: pointer; color: var(--teal); font-weight: 550; }
+
+.findings { padding: 24px 0 72px; border-top: 2px solid var(--ink); }
+.findings-head { display: flex; align-items: baseline; justify-content: space-between; }
+.filters { display: grid; grid-template-columns: minmax(190px, 1.6fr) repeat(4, minmax(0, 1fr)) auto; gap: 10px; align-items: end; padding: 14px 0 10px; background: var(--paper); }
+.filters label { display: block; font-size: 13px; font-weight: 550; color: var(--muted); }
+.filters input, .filters select { display: block; width: 100%; height: 40px; margin-top: 4px; padding: 0 10px; border: 1px solid var(--control); border-radius: 4px; background: #fff; color: var(--ink); font-size: 15px; font-weight: 400; text-overflow: ellipsis; }
+.filters .active { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
+.plain { min-height: 40px; padding: 6px 16px; border: 1px solid var(--teal); border-radius: 4px; background: transparent; color: var(--teal); font-weight: 600; }
+.plain:hover, .filtering .reset { background: var(--teal); color: #fff; }
+.count { padding-bottom: 6px; color: var(--muted); }
+.context { margin: 6px 0; padding: 16px 18px; background: var(--panel); }
+.context dl { margin-top: 10px; }
+.empty { margin-top: 12px; padding: 32px 0; border-top: 1px solid var(--line); }
+.empty h3 { font: 700 19px/1.3 var(--serif); }
+.empty button { margin-top: 14px; }
+
+#list { margin-inline: -14px; }
+.group { padding: 22px 14px 8px; font: 700 17px/1.3 var(--serif); border-bottom: 1px solid var(--ink); }
+.group span { margin-left: 6px; font: 600 14px var(--sans); color: var(--muted); }
+.finding { border-bottom: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 66px; }
+.finding summary { display: grid; grid-template-columns: 112px minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1.3fr) 170px 12px; gap: 2px 20px; align-items: baseline; padding: 10px 14px; cursor: pointer; list-style: none; }
+.finding summary::-webkit-details-marker { display: none; }
+.finding summary::after { content: ""; align-self: center; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.finding[open] summary::after { transform: rotate(45deg); }
+.finding summary:hover { background: var(--panel); }
+.finding[open] summary { background: #e8efee; }
+.finding summary:focus-visible { outline-offset: -3px; }
+.finding strong { font-weight: 650; }
+.finding summary code { display: block; color: var(--muted); }
+.status { display: inline-flex; align-items: baseline; font-weight: 550; }
+.status::before { content: ""; flex: none; width: 9px; height: 9px; margin-right: 8px; border: 1.5px solid currentColor; border-radius: 50%; forced-color-adjust: none; }
+.status[data-status=affected] { color: var(--rust); }
+.status[data-status=affected]::before { border-radius: 0; background: currentColor; transform: rotate(45deg) scale(.85); }
+.status[data-status=stale] { color: var(--amber); }
+.status[data-status=stale]::before { border-style: dashed; }
+.status[data-status=under_investigation]::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.status[data-status=not_affected]::before, .status[data-status=fixed]::before { border-radius: 2px; }
+.status[data-status=fixed]::before { background: currentColor; }
+
+.detail { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px 48px; padding: 20px 14px 28px; }
+.story { display: grid; gap: 16px; align-content: start; max-width: 64ch; }
+.story p { white-space: pre-line; }
+.review { padding-left: 14px; border-left: 2px solid var(--line); }
+.review dl { margin-top: 8px; }
+dl { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 5px 14px; align-content: start; font-size: 14px; }
+dt { color: var(--muted); }
+dd { white-space: pre-line; }
+.compare { grid-column: 1 / -1; }
+.compare header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin-bottom: 8px; }
+.compare h4 { margin: 0; font-size: 15px; }
+table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 7px 14px 7px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { border: 0; font-size: 13px; font-weight: 550; color: var(--muted); }
+tbody th { font-weight: 550; }
+.gaps table { margin-top: 8px; }
+
+@media (min-width: 1000px) {
+  html { scroll-padding-top: 116px; }
+  .filters { position: sticky; top: 0; z-index: 2; }
+}
+@media (max-width: 999px) {
+  h1 { font-size: 30px; }
+  .lead { padding: 30px 0 24px; }
+  .charts { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .gaps li { grid-template-columns: minmax(0, 1fr); }
+  .gaps details, .gaps dl { grid-column: auto; }
+  .filters { grid-template-columns: 1fr 1fr; }
+  .filters .search { grid-column: 1 / -1; }
+  .filters .reset { grid-column: 1 / -1; }
+  .finding summary { grid-template-columns: 100px minmax(0, 1fr) 12px; }
+  .finding summary > :nth-child(n+3) { grid-column: 2; }
+  .finding summary::after { grid-area: 1 / 3; }
+  .detail { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 599px) {
+  .wrap { padding: 0 16px; }
+  .bar-row, .bar-row.dated { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 12px; padding: 5px 0; }
+  .bar { grid-area: 2 / 1 / auto / -1; }
+  .bar-row > .alarm { grid-column: 2 / -1; }
+  dl { grid-template-columns: 112px minmax(0, 1fr); }
+}
+@media print {
+  .filters, .lead a, .findings-head a { display: none; }
+  .finding { content-visibility: visible; break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header class="masthead"><div class="wrap">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+      <path fill="#f5f3ec" d="M10.6 2h4.8L6.3 24H1.5z"/>
+      <path fill="#6fb3b8" d="M16.3 4.2 24.5 24h-4.8L13.9 10z"/>
+      <path fill="#e08a66" d="M10.8 18.2h4.6V24h-4.6z"/>
+    </svg>
+    AI Release Kit
+  </div>
+  <span class="small demo" id="demo" hidden>Demo data</span>
+  <span class="small private">
+    <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">
+      <path fill="none" stroke="currentColor" stroke-width="1.5" d="M3 6V4a3 3 0 0 1 6 0v2"/>
+      <path fill="currentColor" d="M1 6h10v7H1z"/>
+    </svg>
+    Private report
+  </span>
+  <span class="small" id="as-of"></span>
+</div></header>
+<main class="wrap">
+  <noscript><p class="empty">This report needs JavaScript to show its findings. It makes no network requests.</p></noscript>
+  <section class="lead" id="top" tabindex="-1">
+    <h1 id="headline"></h1>
+    <p id="summary"></p>
+    <a href="#findings">Jump to findings</a>
+  </section>
+  <section class="charts" id="charts">
+    <div><h2>Findings by release</h2><div id="release-chart"></div></div>
+    <div id="review-section"><h2>Findings by review status</h2><div id="review-chart"></div></div>
+  </section>
+  <section class="gaps" id="gaps"><h2>Gaps to close</h2><ul id="gap-list"></ul></section>
+  <section class="findings" id="findings" tabindex="-1">
+    <div class="findings-head"><h2>Findings</h2><a href="#top">Back to summary</a></div>
+    <form class="filters" id="filters" autocomplete="off">
+      <label class="search">Search<input type="search" name="search" placeholder="Package, advisory or release"></label>
+      <label>Release<select name="release"><option value="">All releases</option></select></label>
+      <label>Severity<select name="severity"><option value="">All severities</option></select></label>
+      <label>Review status<select name="status"><option value="">All statuses</option></select></label>
+      <label>Decision<select name="decision"><option value="">All decisions</option></select></label>
+      <button type="button" class="plain reset">Reset filters</button>
+    </form>
+    <p class="count" id="count" role="status"></p>
+    <div id="context"></div>
+    <div id="list"></div>
+    <div id="empty"></div>
+  </section>
+</main>
+<script type="application/json" id="report">{{report}}</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const report = JSON.parse($("report").textContent);
+const { releases, vex } = report;
+const asOf = Date.parse(report.as_of);
+
+const SEVERITIES = ["Critical", "High", "Unknown", "Medium", "Low", "Negligible"];
+const CHART_ROWS = { unchecked: 5, checked: 10 };
+const DECISIONS = new Map([["block", "Blocking"], ["review", "Below threshold"]]);
+const STATUSES = new Map([
+  ["affected", ["Affected", "A reviewer says this release is affected."]],
+  ["unreviewed", ["Not reviewed", "Nobody has recorded a review of this finding."]],
+  ["stale", ["Review out of date", "The recorded review no longer applies."]],
+  ["under_investigation", ["Under investigation", "A reviewer is still investigating."]],
+  ["not_affected", ["Not affected", "A reviewer says this release is not affected. The scanner still reports the match."]],
+  ["fixed", ["Fixed", "A reviewer says this is fixed. The scanner still reports the match."]],
+]);
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs || {})) {
+    if (typeof value === "function") node.addEventListener(name, value);
+    else node.setAttribute(name, value);
+  }
+  node.append(...children.flat().filter(child => child !== null));
+  return node;
+}
+
+const plural = (n, one, many = one + "s") => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+const statusLabel = status => STATUSES.has(status) ? STATUSES.get(status)[0] : status;
+const statusTag = status => el("span", { class: "status", "data-status": status }, statusLabel(status));
+const swatch = color => el("span", { class: "swatch", "data-color": color, "aria-hidden": "true" });
+const releaseName = release => release.name.replace(/\.cdx\.json$/, "");
+
+function shorten(values) {
+  const unique = [...new Set(values)];
+  return unique.slice(0, 3).join(", ") + (unique.length > 3 ? ` and ${unique.length - 3} more` : "");
+}
+
+function span(ms) {
+  const hours = Math.floor(Math.abs(ms) / 36e5);
+  return hours < 1 ? "under an hour" : hours < 48 ? plural(hours, "hour") : plural(Math.floor(hours / 24), "day");
+}
+
+const clock = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+function date(value) {
+  if (value === null) return "Not reported";
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? value : clock.format(time) + " UTC";
+}
+function dateAndAge(value) {
+  const age = asOf - Date.parse(value);
+  return date(value) + (Number.isNaN(age) ? "" : ` (${span(age)} ${age < 0 ? "after" : "before"} this report)`);
+}
+
+function parsePurl(purl) {
+  const path = purl.replace(/^pkg:[^/]*\//, "").replace(/[?#].*$/, "");
+  const at = path.lastIndexOf("@");
+  const [name, version] = (at > 0 ? [path.slice(0, at), path.slice(at + 1)] : [path, "no version"]).map(part => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  return { name: name || "Unidentified package", version };
+}
+
+const findings = releases.flatMap((release, index) => release.findings.map(raw => {
+  const finding = { ...raw, ...parsePurl(raw.purl), release, releaseKey: String(index) };
+  finding.rank = SEVERITIES.includes(raw.severity) ? raw.severity : "Unknown";
+  finding.exact = [raw.id, raw.purl, releaseName(release)].map(text => text.toLowerCase());
+  finding.text = [...finding.exact, finding.name, finding.version, raw.severity].join("\n").toLowerCase();
+  return finding;
+}));
+const statusOrder = [...STATUSES.keys()];
+const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+findings.sort((a, b) =>
+  (b.decision === "block") - (a.decision === "block") ||
+  SEVERITIES.indexOf(a.rank) - SEVERITIES.indexOf(b.rank) ||
+  statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status) ||
+  compareText(a.id, b.id) || compareText(a.purl, b.purl) || a.releaseKey - b.releaseKey);
+const byAdvisory = new Map(findings.map(f => [f.id, []]));
+for (const f of findings) byAdvisory.get(f.id).push(f);
+
+const blocking = findings.filter(f => f.decision === "block");
+const unchecked = releases.filter(release => release.result === "error");
+const [oldestScan] = releases.map(release => release.scanned_at).filter(time => !Number.isNaN(Date.parse(time)))
+  .sort((a, b) => Date.parse(a) - Date.parse(b));
+
+function showHeadline() {
+  const total = releases.length;
+  const missed = `${unchecked.length} of ${plural(total, "release")} unchecked.`;
+  const clauses =
+    !total ? ["No supported releases are enrolled."] :
+    unchecked.length === total ? ["No release could be checked."] :
+    blocking.length ? [plural(blocking.length, "blocking finding") + (unchecked.length ? "." : ""),
+      unchecked.length ? missed : `across ${new Set(blocking.map(f => f.release)).size} of ${plural(total, "release")}.`] :
+    unchecked.length ? [missed, "No blocking findings in the rest."] :
+    findings.length ? [`No blocking findings in ${plural(total, "release")}.`] :
+    [`No known vulnerabilities matched in ${plural(total, "release")}.`];
+  $("demo").hidden = !releases.some(release => release.grype === "demo");
+  $("as-of").textContent = `As of ${date(report.as_of)}`;
+  $("headline").append(...clauses.flatMap((clause, index) =>
+    [el("span", { class: !index && (blocking.length || unchecked.length) ? "alarm" : "" }, clause), " "]));
+  $("summary").textContent = [
+    findings.length && `The scanner matched ${plural(byAdvisory.size, "advisory", "advisories")} in ` +
+      `${plural(findings.length, "finding")}. ${report.block_at} severity or above blocks, and so does Unknown.`,
+    oldestScan && `The oldest scan ran ${dateAndAge(oldestScan)}.`,
+    vex.state === "rejected" && "The VEX document was rejected, so its reviews are not included.",
+  ].filter(Boolean).join(" ");
+}
+
+const form = $("filters");
+const chartButtons = [];
+const wanted = () => Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()));
+const isExactly = (a, b) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]);
+};
+
+function filterBy(values) {
+  form.reset();
+  for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
+  applyFilters();
+}
+
+function goToFindings() {
+  $("findings").scrollIntoView();
+  $("findings").focus({ preventScroll: true });
+}
+
+function filterButton(className, values, attrs, ...children) {
+  const toggle = () => {
+    filterBy(isExactly(values, wanted()) ? {} : values);
+    if ($("findings").getBoundingClientRect().top > innerHeight - 200) goToFindings();
+  };
+  const node = el("button", { type: "button", class: className, click: toggle, ...attrs }, children);
+  chartButtons.push({ node, values });
+  return node;
+}
+
+function barRow({ label, values, parts, total, scale, extra = [] }) {
+  const segments = parts.filter(part => part.count).map(part => {
+    const node = filterButton("segment", { ...values, ...part.values },
+      { "data-color": part.color, "aria-label": `${label}, ${part.label}: ${plural(part.count, "finding")}` });
+    node.style.width = `${100 * part.count / scale}%`;
+    return node;
+  });
+  const checked = total !== null;
+  return el("div", { class: extra.length ? "bar-row dated" : "bar-row" },
+    filterButton("bar-name", values, {}, label),
+    el("div", { class: "bar" }, !checked ? el("div", { class: "unchecked" }) :
+      total ? segments : el("span", { class: "small muted" }, "No matches")),
+    checked ? el("span", { class: "total" }, total.toLocaleString("en")) : el("span", { class: "small alarm" }, "Not checked"),
+    extra);
+}
+
+const legend = items => el("div", { class: "legend" }, items.map(([color, label]) => el("span", null, swatch(color), label)));
+const countBy = (items, key, value) => items.filter(item => item[key] === value).length;
+
+function showCharts() {
+  const urgency = ["error", "blocking", "review", "clean"];
+  const rows = releases.map((release, index) => (
+    { release, values: { release: String(index) }, own: findings.filter(f => f.release === release) }
+  )).sort((a, b) => urgency.indexOf(a.release.result) - urgency.indexOf(b.release.result) ||
+      countBy(b.own, "decision", "block") - countBy(a.own, "decision", "block") || b.own.length - a.own.length);
+  const largest = Math.max(1, ...rows.map(row => row.own.length));
+  const bars = rows.map(({ release, values, own }) => {
+    const age = asOf - Date.parse(release.scanned_at);
+    const scan = release.result === "error" ? "" : Number.isNaN(age) ? "No scan date" :
+      age < 0 ? "After report" : age < 36e5 ? "< 1 hour old" : `${span(age)} old`;
+    return barRow({
+      label: releaseName(release), values, scale: largest, total: release.result === "error" ? null : own.length,
+      parts: SEVERITIES.map(severity => (
+        { label: severity, color: severity, values: { severity }, count: countBy(own, "rank", severity) })),
+      extra: [el("span", { class: "small muted" }, scan)],
+    });
+  });
+  const top = Math.min(unchecked.length, CHART_ROWS.unchecked);
+  const last = unchecked.length + CHART_ROWS.checked;
+  const folded = [...bars.slice(top, unchecked.length), ...bars.slice(last)];
+  $("charts").hidden = !releases.length;
+  $("release-chart").append(
+    legend(SEVERITIES.filter(severity => countBy(findings, "rank", severity)).map(severity => [severity, severity])),
+    ...bars.slice(0, top), ...bars.slice(unchecked.length, last));
+  if (folded.length) $("release-chart").append(el("details", null,
+    el("summary", null, `Show ${plural(folded.length, "more release")}`,
+      unchecked.length > top ? `, ${unchecked.length - top} not checked` : ""),
+    folded));
+  if (oldestScan) $("release-chart").append(el("p", { class: "small muted" }, "Ages refer to the report date. Small segments are widened for selection."));
+
+  $("review-section").hidden = !findings.length;
+  const statuses = statusOrder.map(status => ({ status, own: findings.filter(f => f.status === status) })).filter(row => row.own.length);
+  const most = Math.max(1, ...statuses.map(row => row.own.length));
+  $("review-chart").append(
+    legend([...DECISIONS]),
+    ...statuses.map(({ status, own }) => barRow({
+      label: statusLabel(status), values: { status }, scale: most, total: own.length,
+      parts: [...DECISIONS].map(([decision, label]) => (
+        { label, color: decision, values: { decision }, count: countBy(own, "decision", decision) })),
+    })),
+    el("p", { class: "small muted" }, vex.state === "accepted" ?
+      `Reviews from ${vex.author}, VEX version ${vex.version}. A review never changes the decision.` :
+      vex.state === "rejected" ? "The VEX document was rejected." : "No VEX document was supplied."));
+}
+
+function unmatchedReason({ sbom_sha256 }) {
+  const release = releases.find(item => item.sbom_sha256 === sbom_sha256);
+  if (!release) return ["No enrolled release", "This SBOM digest is not enrolled."];
+  return [releaseName(release), release.result === "error" ? "This release was not checked." : "The scan has no such finding in this release."];
+}
+
+function showGaps() {
+  const gaps = [];
+  if (unchecked.length) gaps.push(el("li", null,
+    el("span", { class: "alarm" }, "Not checked"),
+    el("strong", null, plural(unchecked.length, "release")),
+    el("p", { class: "muted" }, "Vulnerabilities are unknown. Correct each problem and run the monitor again."),
+    facts(unchecked.map(release => [releaseName(release), release.error]))));
+  if (vex.state === "rejected") gaps.unshift(el("li", null,
+    el("span", { class: "alarm" }, "VEX document rejected"), el("strong", null, "All reviews"),
+    el("div", null, el("p", null, `Reason: ${vex.error}`),
+      el("p", { class: "muted" }, "Findings are shown without their reviews. Correct the document and run the monitor again."))));
+  if (vex.unmatched.length) gaps.push(el("li", null,
+    el("span", null, "Unmatched reviews"),
+    el("strong", null, plural(vex.unmatched.length, "VEX statement")),
+    el("p", { class: "muted" }, "They match no finding in this report."),
+    el("details", null, el("summary", null, "Show unmatched statements"),
+      el("table", null,
+        el("thead", null, el("tr", null, ["Advisory and package", "Release"].map(text => el("th", { scope: "col" }, text)))),
+        el("tbody", null, vex.unmatched.map(item => {
+          const [name, reason] = unmatchedReason(item);
+          return el("tr", null,
+            el("td", null, el("div", null, item.id), el("code", null, item.purl)),
+            el("td", null, el("div", null, name), el("div", { class: "small muted" }, reason), el("code", null, item.sbom_sha256)));
+        }))))));
+  $("gap-list").append(...gaps);
+  $("gaps").hidden = !gaps.length;
+}
+
+const facts = pairs => el("dl", null, pairs.filter(([, value]) => value !== null)
+  .flatMap(([name, value]) => [el("dt", null, name), el("dd", null, value)]));
+const releaseFacts = release => [
+  ["SBOM SHA-256", el("code", null, release.sbom_sha256)],
+  ["Scanned", dateAndAge(release.scanned_at)],
+  ["Database built", dateAndAge(release.db_built)],
+  ["Scanner", release.grype === null ? "Not reported" : `Grype ${release.grype}`],
+];
+
+function nextStep(f) {
+  const fix = f.fix_versions.length ?
+    `Grype lists a fix in ${f.fix_versions.join(", ")}. Test the upgrade, then publish and enroll a corrected release.` :
+    "Grype lists no fixed version. Assess the exposure, then remove, replace or mitigate the package.";
+  if (f.status === "stale") return `Review this finding again. ${fix}`;
+  if (f.status === "unreviewed") return `Record a review of this finding. ${fix}`;
+  if (f.status === "under_investigation") return `Finish the investigation. ${fix}`;
+  if (f.status === "affected") return fix;
+  return "Confirm that the review still holds. " + fix;
+}
+
+function decisionReason(f) {
+  if (f.decision !== "block") return `${f.rank} severity is below the ${report.block_at} threshold.`;
+  return f.rank === "Unknown" ? "The severity is unknown, so the finding blocks." :
+    `${f.severity} severity meets the ${report.block_at} threshold.`;
+}
+
+function reviewNote(f) {
+  const { status, review } = f;
+  let meaning = STATUSES.has(status) ? STATUSES.get(status)[1] : "";
+  if (status === "stale" && review) meaning += Date.parse(review.expires) <= asOf ?
+    " It has expired." : " The finding changed after it was recorded.";
+  return el("div", { class: "review" }, el("h4", null, "Review"), el("p", null, statusTag(status)), el("p", null, meaning),
+    review && facts([
+      ["VEX status", el("code", null, review.status)],
+      ["VEX author", vex.author],
+      ["Reviewed", dateAndAge(review.timestamp)],
+      ["Expires", date(review.expires)],
+      ["Notes", review.status_notes],
+      ["Justification", review.justification && el("code", null, review.justification)],
+      ["Impact", review.impact_statement],
+      ["Action", review.action_statement],
+    ]));
+}
+
+function comparison(f) {
+  const matches = byAdvisory.get(f.id);
+  const others = releases.filter(release => !matches.some(match => match.release === release));
+  const names = (label, group) => group.length ? el("tr", null, el("th", { scope: "row" }, label),
+    el("td", { colspan: "2" }, group.map(releaseName).join(", "))) : null;
+  const rows = [...new Set(matches.map(match => match.release))].map(release => {
+    const own = matches.filter(match => match.release === release);
+    return el("tr", null,
+      el("th", { scope: "row" }, releaseName(release),
+        release === f.release ? el("span", { class: "small muted" }, " (this release)") : null),
+      el("td", null, shorten(own.map(match => `${match.name} ${match.version}`)),
+        el("div", { class: "small muted" }, `${plural(own.length, "finding")}, ${countBy(own, "decision", "block")} blocking`)),
+      el("td", null, [...new Set(own.map(match => match.status))].map(status => el("div", null, statusTag(status)))));
+  });
+  const show = () => {
+    filterBy({ search: `"${f.id}"` });
+    goToFindings();
+  };
+  return el("div", { class: "compare" },
+    el("header", null, el("h4", null, `${f.id} across releases`),
+      el("button", { type: "button", class: "plain", click: show },
+        matches.length === 1 ? "Show only this advisory" : `Show all ${matches.length} findings for this advisory`)),
+    el("table", null,
+      el("thead", null, el("tr", null, ["Release", "Package", "Review"].map(text => el("th", { scope: "col" }, text)))),
+      el("tbody", null, rows,
+        names(el("span", { class: "alarm" }, "Not checked"), others.filter(release => release.result === "error")),
+        names("No match", others.filter(release => release.result !== "error")))));
+}
+
+function detail(f) {
+  return el("div", { class: "detail" },
+    el("div", { class: "story" },
+      el("div", null, el("h4", null, "Next step"), el("p", null, nextStep(f))),
+      el("div", null, el("h4", null, f.decision === "block" ? "Why it blocks" : "Why it does not block"),
+        el("p", null, decisionReason(f))),
+      reviewNote(f)),
+    facts([
+      ["Package URL", el("code", null, f.purl || "Not reported")],
+      ["Fix versions", f.fix_versions.join(", ") || "None listed"],
+      ["Reported severity", f.severity === f.rank ? null : f.severity],
+      ["Release", releaseName(f.release)],
+      ...releaseFacts(f.release),
+    ]),
+    comparison(f));
+}
+
+function findingRow(f) {
+  const node = el("details", { class: "finding" }, el("summary", null,
+    el("span", null, swatch(f.rank), f.rank),
+    el("div", null, el("strong", null, f.name), ` ${f.version}`, el("code", null, f.id)),
+    el("span", { class: f.fix_versions.length ? "" : "muted" }, f.fix_versions.length ? `Fix in ${shorten(f.fix_versions)}` : "No fix listed"),
+    el("span", null, releaseName(f.release)),
+    statusTag(f.status)));
+  node.addEventListener("toggle", () => { if (node.open && node.children.length === 1) node.append(detail(f)); });
+  return node;
+}
+
+const groups = [...DECISIONS].map(([decision, label]) => {
+  const count = el("span");
+  const items = findings.filter(f => f.decision === decision);
+  return { items, count, node: el("div", null, el("h3", { class: "group" }, label, count), items.map(f => f.node = findingRow(f))) };
+});
+
+function searcher(query) {
+  const text = query.trim().toLowerCase();
+  if (/^".+"$/.test(text)) return f => f.exact.includes(text.slice(1, -1));
+  const words = text.split(/\s+/);
+  return f => words.every(word => f.text.includes(word));
+}
+
+function applyFilters() {
+  const want = wanted();
+  const found = searcher(want.search || "");
+  let shown = 0;
+  for (const group of groups) {
+    let visible = 0;
+    for (const f of group.items) {
+      const match = found(f) &&
+        (!want.release || f.releaseKey === want.release) && (!want.severity || f.rank === want.severity) &&
+        (!want.status || f.status === want.status) && (!want.decision || f.decision === want.decision);
+      f.node.hidden = !match;
+      visible += match;
+    }
+    group.node.hidden = !visible;
+    group.count.textContent = visible.toLocaleString("en");
+    shown += visible;
+  }
+  const filtering = Object.keys(want).length > 0;
+  form.classList.toggle("filtering", filtering);
+  for (const control of form.querySelectorAll("input, select")) control.classList.toggle("active", Boolean(want[control.name]));
+  for (const { node, values } of chartButtons) {
+    node.setAttribute("aria-pressed", isExactly(values, want));
+    node.classList.toggle("faded", Object.entries(values).some(([name, value]) => want[name] && want[name] !== value));
+  }
+  $("count").textContent = `Showing ${shown.toLocaleString("en")} of ${plural(findings.length, "finding")}`;
+  showContext(releases[want.release]);
+  showEmpty(shown, releases[want.release]);
+}
+
+function showContext(release) {
+  $("context").replaceChildren(...(release ? [el("div", { class: "context" },
+    el("strong", null, releaseName(release)),
+    release.result === "error" ? el("span", { class: "alarm" }, ` was not checked. Reason: ${release.error}`) : null,
+    facts(releaseFacts(release)))] : []));
+}
+
+function showEmpty(shown, release) {
+  if (shown) return $("empty").replaceChildren();
+  const reset = () => {
+    filterBy({});
+    form.elements.search.focus();
+  };
+  const [title, text] =
+    release && release.result === "error" ? ["Vulnerabilities unknown", "This release was not checked, so an empty list does not mean that it is clean."] :
+    release && !release.findings.length ? ["No matches in this release", "The scan matched no known vulnerabilities."] :
+    findings.length ? ["No findings match these filters", "Change a filter or reset them all."] :
+    unchecked.length ? ["No findings to show", "Some releases were not checked. Their vulnerabilities are unknown."] :
+    releases.length ? ["No findings", "The scans matched no known vulnerabilities. Select a release above to see its scan record."] :
+    ["Nothing to check", "Enroll a published SBOM, then run the monitor again."];
+  $("empty").replaceChildren(el("div", { class: "empty" }, el("h3", null, title), el("p", { class: "muted" }, text),
+    form.classList.contains("filtering") ? el("button", { type: "button", class: "plain", click: reset }, "Reset filters") : null));
+}
+
+function fillSelect(name, options) {
+  form.elements[name].append(...options.map(([value, label]) => el("option", { value }, label)));
+}
+
+fillSelect("release", releases.map((release, index) => [String(index), releaseName(release)]));
+fillSelect("severity", SEVERITIES.map(severity => [severity, severity]));
+fillSelect("status", statusOrder.map(status => [status, statusLabel(status)]));
+fillSelect("decision", [...DECISIONS]);
+form.addEventListener("input", applyFilters);
+form.addEventListener("submit", event => event.preventDefault());
+form.querySelector(".reset").addEventListener("click", () => filterBy({}));
+for (const node of document.querySelectorAll(".filters, .count, a")) node.hidden = !findings.length;
+$("list").append(...groups.map(group => group.node));
+showHeadline();
+showCharts();
+showGaps();
+applyFilters();
+</script>
+</body>
+</html>
