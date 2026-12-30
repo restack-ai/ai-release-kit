@@ -23,6 +23,8 @@ PY
 python3 -m releasekit monitor --require-enrolled
 ```
 
+After a successful recheck, compare `Supported releases scanned: N` with the number of entries in the index and your support records. The count appears only for a nonempty index when every scan passes. Keep [test candidates](../docs/github.md#test-monitoring-outside-production-support) in a separate test repository.
+
 Review the digest against the publication record. The current severity threshold applies. Prior exceptions do not carry over. Inspect `out/monitor/summary.json` for the enrolled digests and per-file failures. Keep the reports private. For hosted jobs, configure [encrypted evidence export](../docs/github.md#evidence-and-approval). Rechecking published package identifiers can miss matches available from native scanner metadata. Rescan the original binaries and retained native reports for high-risk investigations.
 
 At end of support, record the decision and remove both the file and the corresponding index entry in a reviewed change. Retain historical evidence according to your policy.

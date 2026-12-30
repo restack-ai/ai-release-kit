@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2
+
+- The local caller scans the example on kit tags. Setting `KIT_PROJECT` or `KIT_SOURCES` enables product candidates. The reusable workflow defaults to `candidate_on_tag: true`. Set it to `false` for scans only. Only pushes of lowercase `v*` tags can build candidates.
+- Both reusable workflows load the kit from their own commit with GitHub.com's `$/` syntax. A private kit can serve [trusted private callers in the same organization](docs/github.md#share-a-private-kit) without a separate checkout credential. Multi-repository component fetches still require public sources.
+- A successful candidate upload must return a positive decimal artifact ID. The [caller template](templates/caller.yml) validates the ID again in a read-only `handoff` job. Publishers can depend on that job. Scans leave the ID empty.
+- Monitoring reports `Supported releases scanned: N` after all enrolled SBOMs pass. Use `require_enrolled: true` to block an empty list.
+- The offline suite exercises the production tag gate, the candidate upload file list and both ID checks. See the [validation guide](docs/validation.md) for hosted checks.
+- Generated SBOMs identify kit version 0.2.2. Verify older archives with their original kit and inputs.
+
 ## 0.2.1
 
 - Fixed a scanner coverage bug. An inherited Syft cataloger selection could hide npm packages in a mixed Python and npm release. The adapters now pass only selected environment variables and check the cataloger request in Syft's report. CI runs a mixed inventory check with the installed Syft.
