@@ -1,0 +1,138 @@
+name: Reusable release assurance
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: Single project directory relative to the caller root
+        type: string
+        default: project
+      sources:
+        description: Multi-repository sources file in the caller, supersedes project
+        type: string
+        default: ''
+    outputs:
+      artifact_id:
+        description: Candidate artifact ID on a successful version tag push
+        value: ${{ jobs.scan.outputs.artifact_id }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The github context identifies the caller. The job context identifies this kit.
+      - &identity
+        name: Require a resolvable kit workflow on GitHub.com
+        env:
+          KIT_REPO: ${{ job.workflow_repository }}
+          KIT_SHA: ${{ job.workflow_sha }}
+        run: |
+          [[ -n "$KIT_REPO" && "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo 'The reusable workflow needs GitHub.com job workflow identity.' >&2
+            exit 1
+          }
+      - &kit
+        name: Check out the kit at the same revision as the reusable workflow
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: kit
+          persist-credentials: false
+      - &caller
+        name: Check out the caller independently
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+      - &python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Run the kit tests in their own checkout
+        working-directory: kit
+        run: python -m unittest discover -s tests -v
+      - &prepare
+        name: Validate caller-relative paths and stage pinned public sources
+        working-directory: subject
+        env: &settings
+          KIT_PROJECT: ${{ inputs.project }}
+          KIT_SOURCES: ${{ inputs.sources }}
+          PYTHONPATH: ${{ github.workspace }}/kit
+        run: |
+          python -I - <<'PY'
+          import os
+          from pathlib import Path
+          value = os.environ['KIT_SOURCES'] or os.environ['KIT_PROJECT']
+          path = Path(value)
+          if not value or path.is_absolute() or '..' in path.parts:
+              raise SystemExit('A path relative to the caller checkout is required')
+          if not path.resolve(strict=True).is_relative_to(Path.cwd()):
+              raise SystemExit('Input resolves outside the caller checkout')
+          PY
+          if [[ -n "$KIT_SOURCES" ]]; then
+            python -P -m releasekit fetch-sources --dest "$RUNNER_TEMP/repos"
+            echo "KIT_REPOS=$RUNNER_TEMP/repos" >> "$GITHUB_ENV"
+          fi
+      - name: Verify the inventory and demo bundle
+        working-directory: subject
+        env: *settings
+        run: |
+          python -P -m releasekit check
+          python -P -m releasekit --out "$RUNNER_TEMP/result" demo
+          python -P -m releasekit verify --demo "$RUNNER_TEMP/result/demo/bundle/"*.zip
+      - name: Validate the demo with the upstream CycloneDX schema
+        working-directory: kit
+        run: |
+          python -I -m pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
+          python -I tools/validate_bom.py "$RUNNER_TEMP/result/demo/bundle/sbom.cdx.json"
+
+  scan:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - *identity
+      - *kit
+      - *caller
+      - *python
+      - *prepare
+      - name: Install scanners from verified archives
+        working-directory: kit
+        run: bash tools/install-scanners.sh "$RUNNER_TEMP/scanners"
+      - name: Scan the reviewed payload and gate tagged candidates
+        working-directory: subject
+        env: *settings
+        run: |
+          export KIT_SYFT="$RUNNER_TEMP/scanners/syft" KIT_GRYPE="$RUNNER_TEMP/scanners/grype"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
+            python -P -m releasekit --out "$RUNNER_TEMP/result" candidate
+            python -P -m releasekit verify "$RUNNER_TEMP/result/candidate/bundle/"*.zip
+          else
+            python -P -m releasekit --out "$RUNNER_TEMP/result" scan
+          fi
+      - name: Validate the candidate SBOM
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        working-directory: kit
+        run: |
+          python -I -m pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
+          python -I tools/validate_bom.py "$RUNNER_TEMP/result/candidate/bundle/sbom.cdx.json"
+      - name: Stage only the reviewed distribution files
+        id: upload
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/result/candidate/bundle/*.zip
+            ${{ runner.temp }}/result/candidate/bundle/*.zip.sha256
+            ${{ runner.temp }}/result/candidate/bundle/sbom.cdx.json
+          retention-days: 7
+          if-no-files-found: error

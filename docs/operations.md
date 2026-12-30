@@ -1,0 +1,60 @@
+# Who owns a release?
+
+Begin with one decision. What bytes will a user receive, or which immutable builds will serve traffic? Assign owners to those items. A product may use one repository or twenty.
+
+For an independently versioned runtime and model, [select their reviewed commits](multi-repo.md) in the product repository. The product maintainer owns that combination and the shared policy.
+
+## Responsibility by decision
+
+| Decision | Person doing the work | Accountable reviewer | Evidence |
+| --- | --- | --- | --- |
+| Choose the release boundary and support window | Release maintainer | Product owner or lead maintainer | Release record and support index |
+| Resolve software inventory and notices | Application maintainer | Component lead | Review of exact package versions and licenses |
+| Explain model origin, evaluation and permitted use | Model maintainer | ML lead | Model card, weight digest and source revision |
+| Verify rights and privacy for data and retrieval indexes | Data steward | Data owner | Restricted lineage and redistribution decision |
+| Maintain scanners, builds and workflow permissions | AI platform engineer | Platform lead | Version pins, reviewed workflow changes and test results |
+| Assess exposure and approve temporary exceptions | Security reviewer | Designated risk owner | Expiring exception and follow-up task |
+| Verify candidate, approve publication and enable rollback | Release maintainer | Release approver | Tag, commit, ZIP digest, approvals and destination |
+| Triage a new advisory | Security contact and affected maintainer | Incident lead | Affected releases, mitigation, retest and communication |
+
+**Small projects.** One maintainer can own code, model and packaging. Ask a second maintainer to review exceptions and workflow changes when possible. If working solo, document who made the decision, disclose the absence of an independent review and arrange an external review for high-impact exceptions. A name in JSON is a declaration. Repository controls and signed decisions establish who approved it.
+
+**Larger teams.** Platform engineers provide reusable build steps and access controls. Component owners resolve inventory gaps and vulnerabilities. Security manages policy and incident response. Release maintainers verify the final combination. Name a backup contact for each supported component.
+
+## Map deliverables to the inventory
+
+| Example | Put in the release inventory | Keep in the supporting record |
+| --- | --- | --- |
+| Python SDK in a download | Exact shipped package and bundled dependencies | Build environment, optional extras and source commits |
+| API and worker from a monorepo | One component for each independently shipped image | Build target, platform, export receipt and CI run |
+| One library assembled from multiple repositories | One component for the delivered build | Each contributing repository, immutable commit and scan result |
+| Shipped model | Exact weight bytes, version, supplier, rights and card | Training runs, evaluation report, base model and dataset evidence |
+| Shipped retrieval index | Versioned data component with a file digest | Chunking versions, source rights, privacy and deletion process |
+| Hosted third-party model API | Record a service dependency in the deployment ledger | Provider, offered identifier, pinned revision if available, retention terms and fallback |
+| Build-only tooling and infrastructure | Include it when delivered as a product | Otherwise retain separate build and deployment evidence |
+
+### Example change
+
+The same application now uses a new model. Assign the model a new version, assess its license and card, lock its new digest and create a new product version. Keep the application version if its bytes did not change. Rescan that application with current vulnerability data. Validate the exact app and model together, including compatibility and rollback. The previous model remains discoverable under the previous release.
+
+## Hosted AI platforms
+
+For a hosted service, take a snapshot of the running configuration after rollout. Match observed image digests, model revisions, prompt and retrieval configuration, region and fallback route to the approved deployment plan. Reconcile partial rollouts and canaries separately. Record an unresolved provider revision as unknown. Do not invent a model digest for a remote API.
+
+Use the [deployment record](../templates/deployment-record.md) in a restricted system. A production integration should collect the observed state through read-only APIs, produce a service inventory, and flag unexpected changes. This starter handles the local file and Docker archive part only. Keep restricted weights and customer data out of public Actions runs.
+
+## Model and data review
+
+1. Confirm supplier, immutable source revision, base model license, attribution, redistribution rights, and rights for adapters and derived weights. Keep sensitive contracts and dataset records private.
+2. Compare the supplied digest with an independently trusted reference. Treat weights, tokenizers and custom loading code as untrusted inputs. Use isolated, resource-limited evaluation with no production credentials. Review any required loader code separately.
+3. Evaluate the actual served model for the intended task. Record metrics, regressions, safety limitations and a rollback target. For retrieval or agent applications, test data isolation, prompt injection resistance and tool authorization.
+4. Check training and evaluation data for prohibited material and personal information. Check whether embeddings or model artifacts can expose restricted data. Publish only approved summaries.
+5. Document the decision in a [model card](../templates/model-card.md). A successful hash check only identifies bytes. It gives no evidence about accuracy, poisoning, bias, privacy or safe execution.
+
+## After publication
+
+Track supported versions and designate a primary and backup security contact. Route CI failures to maintainers through existing notification channels. Test that route following ownership changes. Rescan stored public SBOMs weekly and after urgent alerts. Retain native scanner reports privately when more matching context is needed.
+
+For a newly reported problem, open a restricted incident record. Record the first awareness time in UTC, affected versions and digests, exposure, fix availability and active exploitation indicators. Confirm receipt with the incident lead and escalate through a backup channel if needed. Pause affected distribution when warranted. Assess reporting duties with qualified reviewers. Patch, rebuild, retest and publish a new immutable version. Notify affected users and link the advisory to the corrected release.
+
+Choose a retention period from support commitments, contracts and applicable obligations. Record where evidence is kept and who can retrieve it. A short-lived CI artifact expires independently of the support window.

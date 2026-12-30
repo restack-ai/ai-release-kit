@@ -1,0 +1,19 @@
+# Copy to .github/workflows/monitor.yml in the consumer repository.
+# Use the same reviewed kit commit as the assurance caller.
+name: Recheck supported releases
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    uses: YOUR-ORG/ai-release-kit/.github/workflows/reusable-monitor.yml@REPLACE_WITH_REVIEWED_COMMIT_SHA
+    with:
+      project: project
+      # For multiple repositories, replace the project line with the following input.
+      # sources: product/sources.json

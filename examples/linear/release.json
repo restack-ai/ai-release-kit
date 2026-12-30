@@ -1,0 +1,56 @@
+{
+  "name": "scalar-predictor",
+  "version": "v1.0.0",
+  "supplier": "Example Maintainers",
+  "license": "Apache-2.0",
+  "components": [
+    {
+      "id": "runtime",
+      "type": "application",
+      "version": "1.2.0",
+      "supplier": "Example Maintainers",
+      "license": "Apache-2.0",
+      "owner": "application-maintainers",
+      "depends_on": [
+        "model"
+      ],
+      "packages": [
+        {
+          "name": "kit-linear",
+          "version": "0.4.0",
+          "purl": "pkg:pypi/kit-linear@0.4.0",
+          "license": "Apache-2.0"
+        }
+      ],
+      "files": {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "kit_linear-0.4.0.dist-info/METADATA": "f10f1916e9ad839e93eb6dbd893e09c558ab424095c5ebbb82115ca14f741f9c",
+        "kit_linear-0.4.0.dist-info/RECORD": "b0ff52bde3427bfeccf7c4882429ca94572d7082d529c0787fe58af113c1234f",
+        "kit_linear.py": "d8f93210a280f9533f0f8c8528f147116f8816b38654da0266d42431b0383979",
+        "predict.py": "c0718b7cf323371a5549cd43e56e527ec1a0df43f724cb420da95d9c1bff70c2"
+      }
+    },
+    {
+      "id": "model",
+      "type": "machine-learning-model",
+      "version": "0.2.0",
+      "supplier": "Example Maintainers",
+      "license": "Apache-2.0",
+      "owner": "model-maintainers",
+      "depends_on": [],
+      "packages": [],
+      "model": {
+        "weights": "weights.json",
+        "card": "MODEL_CARD.md",
+        "format": "json",
+        "revision": "scalar-params-0.2.0",
+        "training_source": "hand-authored-no-training"
+      },
+      "files": {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "MODEL_CARD.md": "5d7920d9e57c7cc335450a4812f3114a115741b7ae0ecaa4a1674f9cc6bcc1be",
+        "weights.json": "de2508ac132045050dc6da7aba7dbb6adee22e1a45112ec1471688402aabb2ce"
+      }
+    }
+  ]
+}

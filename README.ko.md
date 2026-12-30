@@ -1,0 +1,99 @@
+# AI Release Kit v0.2.0 한국어 안내
+
+[English](README.md) · [팀별 역할](docs/operations.md) · [입력 형식](docs/profile.md) · [GitHub 설정](docs/github.md)
+
+AI 서비스를 만드는 팀이나 오픈소스 유지관리자가 배포 파일, 소프트웨어 의존성, 모델 가중치를 한 릴리스 단위로 확인할 수 있는 시작 프로젝트입니다. 제품마다 저장소를 몇 개 쓰든 실제로 함께 전달하는 구성요소를 기준으로 CycloneDX 1.6 SBOM을 만듭니다.
+
+예제 제품 `scalar-predictor v1.0.0`은 추론 앱 `1.2.0`, 앱에 포함된 라이브러리 `0.4.0`, 모델 `0.2.0`을 함께 배포합니다. 모델 버전만 바뀌어도 제품의 새 릴리스에서 어떤 가중치를 사용했는지 확인할 수 있습니다.
+
+## 1. 오프라인으로 실행하기
+
+Python 3.11 이상을 사용합니다. Windows에서는 WSL을 권장합니다. 압축을 풀고 프로젝트 최상위 디렉터리에서 실행하세요.
+
+```bash
+python3 -B examples/linear/payload/runtime/predict.py 3.5
+python3 -m releasekit check
+python3 -m releasekit demo
+python3 -m releasekit verify --demo out/demo/bundle/*.zip
+python3 -m unittest discover -s tests -v
+```
+
+첫 명령의 결과는 `score=8.000`입니다. `out/demo/bundle/`에 예제 ZIP, ZIP의 SHA-256, 별도 SBOM이 생성됩니다. ZIP 안에도 SBOM과 각 파일의 체크섬이 들어갑니다. 같은 경로에 기존 결과가 있으면 덮어쓰지 않습니다. 다시 실행하려면 `python3 -m releasekit --out out/second demo`처럼 새 경로를 사용하세요.
+
+**데모에서는 취약점 스캔을 수행하지 않습니다.** 실제 릴리스 후보를 만들려면 Syft와 Grype로 스캔하고 Git 태그와 버전을 일치시켜야 합니다. ZIP 검증은 신뢰할 수 있는 로컬 파일 및 명세와 비교하는 작업입니다. 게시자 서명은 별도로 검증해야 합니다.
+
+## 2. 앱과 모델이 서로 다른 저장소에 있는 경우
+
+Python 3.11 이상과 Git 2.29 이상으로 실행합니다. 예제는 로컬 Git 저장소 세 개를 만들고, 제품 저장소에만 `v1.0.0` 태그를 붙입니다. 기존 Git 설정을 바꾸거나 GitHub로 코드를 보내지 않습니다.
+
+```bash
+python3 tools/example_repos.py
+python3 -m releasekit --sources out/example/product/sources.json --repos out/example/repos --out out/example/result demo
+python3 -m releasekit --sources out/example/product/sources.json --repos out/example/repos --out out/example/result verify --demo out/example/result/demo/bundle/*.zip
+```
+
+| 저장소 | 관리 항목 |
+| --- | --- |
+| runtime | 추론 코드 1.2.0, 내장 라이브러리 0.4.0, 모델 의존 관계 |
+| model | 가중치 0.2.0, 모델 카드, 라이선스 |
+| product | 구성요소별 커밋과 검토 참조를 담은 `sources.json`, 공통 정책 `policy.json`, 제품 태그 |
+
+`out/example/result/demo/bundle/`의 ZIP과 `sbom.cdx.json`은 사용자에게 전달할 내용의 예시입니다. `out/example/result/demo/private/source-map.json`에는 각 구성요소의 출처, 커밋, 검토 참조와 해시가 남습니다. ZIP에 이 파일은 포함되지 않습니다. 공개 제품 저장소에 올리는 `sources.json` 자체는 누구나 볼 수 있으므로 검토 사유나 비공개 URL을 넣지 마세요.
+
+모델만 변경되면 새 모델 버전과 커밋을 선택하고 제품 버전을 올립니다. 변경하지 않은 앱의 기존 버전은 유지할 수 있습니다. 후보 생성 시 앱도 최신 취약점 정보로 다시 검사합니다. 예제의 저장소 주소는 로컬 실습용이므로 GitHub에서 가져오거나 푸시하지 마세요.
+
+## 3. 팀에 맞게 바꾸기
+
+```bash
+cp -R examples/linear project
+export KIT_PROJECT=project
+mkdir -p out
+bash tools/install-scanners.sh "$PWD/out/scanners"
+export PATH="$PWD/out/scanners:$PATH"
+python3 -m releasekit inventory project/payload/runtime
+python3 -m releasekit scan
+```
+
+위 설치 스크립트는 Linux x86_64용입니다. 설치와 취약점 데이터베이스 갱신에는 네트워크가 필요합니다. 다른 플랫폼에서는 검증된 Syft와 Grype 실행 파일을 PATH에 등록할 수 있습니다.
+
+1. 테스트에서 쓰는 원본 예제는 유지하고 `project/payload/`에 배포 대상 파일만 넣습니다. 공개할 수 없는 가중치와 고객 데이터는 공개 저장소에 넣지 마세요.
+2. `inventory` 결과인 `out/inventory/packages.json`을 실제 빌드와 대조하고 검토한 항목을 `project/release.json`에 반영합니다. 파일을 바꾼 뒤 `python3 -m releasekit lock`으로 해시를 갱신하고 변경 내역을 검토합니다.
+3. `policy.json`에서 라이선스 목록과 차단 기준을 정합니다. 예제는 High 이상과 심각도 미상 항목을 차단합니다. 예외에는 해당 구성요소, 버전, 파일 집합의 해시, 패키지, 취약점, 검토자와 만료일이 필요합니다.
+4. GitHub 저장소 변수 `KIT_PROJECT`를 `project`로 설정합니다. PR에서 검사하고, 검토를 마친 커밋에 제품 버전과 같은 `v*` 태그를 붙이면 후보를 만듭니다. 이 워크플로는 GitHub Release를 자동으로 발행하지 않습니다.
+5. 배포 후 지원 중인 공개 SBOM을 `supported/`에 등록합니다. 매주 재검사하며 미등록 릴리스는 대상에서 빠집니다. 내부 검토 자료는 접근을 제한한 별도 저장소에 보관하세요.
+
+## 4. 여러 프로젝트에서 GitHub Actions 공유하기
+
+공통 키트의 검토된 커밋을 GitHub.com에 두고, 각 제품 저장소는 필요한 호출 파일만 사용합니다.
+
+| 제품 저장소에 복사할 파일 | 역할 |
+| --- | --- |
+| [templates/caller.yml](templates/caller.yml) | PR 검사, 버전 태그 검증, 릴리스 후보 생성 |
+| [templates/caller-monitor.yml](templates/caller-monitor.yml) | 지원 중인 공개 SBOM을 매주 월요일 한국 시간 13시 17분에 재검사하도록 예약 |
+
+1. 두 파일을 제품 저장소의 `.github/workflows/` 아래로 복사합니다. 예시의 조직·저장소와 커밋 자리표시자를 실제 키트 저장소와 검토된 40자리 커밋 SHA로 바꿉니다.
+2. 단일 프로젝트라면 `project`에 프로젝트 디렉터리를 지정합니다. 여러 저장소를 결합한다면 `sources`에 제품 저장소 안의 `product/sources.json` 같은 경로를 지정합니다. 공통 정책은 그 파일과 같은 디렉터리에 둡니다.
+3. 각 구성요소 저장소에는 `component.json`과 `files/`를 함께 커밋합니다. `python3 -m releasekit export-component runtime --dest out/app-input`으로 예제 형식을 확인할 수 있습니다. 제품 명세는 구성요소별로 출처와 커밋을 고정합니다.
+4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록은 `{}`입니다. GitHub 실행기의 임시 파일은 장기 보관되지 않으므로 비공개 증적 보관 위치도 정하세요.
+
+외부 저장소에서 호출하는 예시는 공개 GitHub.com 저장소와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 배포자 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
+
+## 5. 누가 무엇을 확인하나요?
+
+| 역할 | 확인할 사항 |
+| --- | --- |
+| 앱 개발자 | 배포한 라이브러리와 버전, 라이선스, 취약점 수정 |
+| ML·데이터 담당자 | 모델 출처와 가중치 해시, 데이터 사용 권한, 평가 결과와 한계 |
+| AI 플랫폼 엔지니어 | 공통 스캔 도구와 CI, 재현 가능한 패키징, 운영 배포 기록 |
+| 보안 검토자 | 위험 등급, 기간이 정해진 예외, 비공개 신고와 사고 대응 |
+| 릴리스 유지관리자 | 최종 배포 범위, 승인, 배포 후 지원 버전 관리 |
+
+소규모 프로젝트에서는 한 사람이 여러 역할을 맡아도 됩니다. 특히 보안 예외를 승인할 때는 다른 검토자를 두는 것을 권장합니다. 상세한 역할표와 운영 예시는 [운영 가이드](docs/operations.md)를 참고하세요.
+
+호스팅 서비스는 이미지 다이제스트, 모델 리비전, 실제 배포 설정을 배포 기록에 함께 남기세요. 외부 API로만 호출하는 모델은 제공자와 모델 식별자, 데이터 전송 조건을 별도 기록합니다. 이 도구는 운영 환경 자동 조회, 모델의 악성 동작 탐지, 법적 적합성 판정을 수행하지 않습니다.
+
+## 6. v0.2.0 검증 범위
+
+Python 3.12와 3.13에서 테스트 52개가 각각 통과했습니다. 같은 입력으로 단일 저장소와 다중 저장소에서 생성한 배포 ZIP의 SHA-256이 일치했습니다. PR과 태그 실행 4개 시나리오, 모니터링 6개 시나리오는 모의 스캐너를 사용해 로컬에서 검증했습니다.
+
+GitHub 호스팅 실행기, GitHub에서의 실제 소스 다운로드, Syft·Grype 실행 파일과 최신 취약점 DB를 이용한 검사는 별도로 확인해야 합니다. [검증 내역과 첫 실행 순서](docs/validation.md)를 참고하세요.

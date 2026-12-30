@@ -1,0 +1,72 @@
+name: Reusable release monitoring
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: Single project directory relative to the caller root
+        type: string
+        default: project
+      sources:
+        description: Multi-repository sources file in the caller, supersedes project
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      # The github context identifies the caller. The job context identifies this kit.
+      - name: Require a resolvable kit workflow on GitHub.com
+        env:
+          KIT_REPO: ${{ job.workflow_repository }}
+          KIT_SHA: ${{ job.workflow_sha }}
+        run: |
+          [[ -n "$KIT_REPO" && "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo 'The reusable workflow needs GitHub.com job workflow identity.' >&2
+            exit 1
+          }
+      - name: Check out the kit at the same revision as the reusable workflow
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: kit
+          persist-credentials: false
+      - name: Check out the caller independently
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: subject
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Grype from a verified archive
+        working-directory: kit
+        run: bash tools/install-scanners.sh "$RUNNER_TEMP/scanners" grype
+      - name: Recheck public SBOMs enrolled in the caller
+        working-directory: subject
+        env:
+          KIT_PROJECT: ${{ inputs.project }}
+          KIT_SOURCES: ${{ inputs.sources }}
+          KIT_GRYPE: ${{ runner.temp }}/scanners/grype
+          PYTHONPATH: ${{ github.workspace }}/kit
+        run: |
+          python -I - <<'PY'
+          import os
+          from pathlib import Path
+          sources = os.environ['KIT_SOURCES']
+          value = sources or os.environ['KIT_PROJECT']
+          path = Path(value)
+          if not value or path.is_absolute() or '..' in path.parts:
+              raise SystemExit('A path relative to the caller checkout is required')
+          policy = (path.parent if sources else path) / 'policy.json'
+          for item in (path, policy, Path('supported/index.json')):
+              if item.is_symlink() or not item.resolve(strict=True).is_relative_to(Path.cwd()):
+                  raise SystemExit('Expected an input inside the caller checkout')
+          PY
+          python -P -m releasekit --out "$RUNNER_TEMP/result" monitor

@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: kit-linear
+Version: 0.4.0
+Summary: Local example library for a scalar predictor
+License: Apache-2.0
+Requires-Python: >=3.11
+
+This distribution is bundled locally for the example. No PyPI download is required.

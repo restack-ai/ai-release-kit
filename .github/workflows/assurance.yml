@@ -1,0 +1,18 @@
+name: Release assurance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assurance:
+    uses: ./.github/workflows/reusable-assurance.yml
+    with:
+      project: ${{ vars.KIT_PROJECT || 'examples/linear' }}
+      sources: ${{ vars.KIT_SOURCES || '' }}

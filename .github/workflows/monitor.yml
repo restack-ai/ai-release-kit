@@ -1,0 +1,16 @@
+name: Recheck supported releases
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    uses: ./.github/workflows/reusable-monitor.yml
+    with:
+      project: ${{ vars.KIT_PROJECT || 'examples/linear' }}
+      sources: ${{ vars.KIT_SOURCES || '' }}

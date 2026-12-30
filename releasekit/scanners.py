@@ -1,0 +1,151 @@
+"""Explicit live scanner adapters. The offline demo never calls these functions."""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
+                   read, require)
+
+
+def run_json(tool, args, dest):
+    binary = os.environ.get("KIT_" + tool.upper(), tool)
+    prefix = tool.upper()
+    require(not os.environ.get(prefix + "_EXCLUDE"), f"remove {prefix}_EXCLUDE before scanning")
+    env = dict(os.environ, GRYPE_DB_VALIDATE_AGE="true", GRYPE_DB_MAX_ALLOWED_BUILT_AGE="120h",
+               GRYPE_DB_AUTO_UPDATE="true", GRYPE_ONLY_FIXED="false",
+               GRYPE_CHECK_FOR_APP_UPDATE="false", SYFT_CHECK_FOR_APP_UPDATE="false")
+    # Both CLIs discover settings in the user's home as well as the working
+    # directory. An explicit, empty config selects the scanner defaults.
+    with tempfile.TemporaryDirectory() as cwd, dest.open("xb") as out:
+        config = Path(cwd) / "defaults.yaml"
+        config.write_text("{}\n", encoding="utf-8")
+        env[prefix + "_CONFIG"] = str(config.resolve())
+        subprocess.run([binary, *args], cwd=cwd, stdout=out, check=True, timeout=1200, env=env)
+    report = read(dest)
+    require(report["descriptor"]["name"] == tool, f"unexpected {tool} report")
+    label(report["descriptor"]["version"], f"{tool} version")
+    settings = report["descriptor"].get("configuration", {})
+    require(isinstance(settings, dict), f"malformed {tool} configuration")
+    require(not settings.get("exclude"), f"review {tool} path exclusions before proceeding")
+    if tool == "grype":
+        # These options can remove coverage before the match list is emitted.
+        filters = ("only-fixed", "only-notfixed", "ignore-wontfix", "ignore-states")
+        require(not any(settings.get(key) for key in filters), "review Grype fix-state filters")
+    return report
+
+
+def inventory(report):
+    packages = []
+    require(isinstance(report["artifacts"], list) and report["artifacts"],
+            "Syft returned no packages")
+    for artifact in report["artifacts"]:
+        entries = artifact.get("licenses")
+        require(isinstance(entries, list) and all(isinstance(x, dict) for x in entries),
+                f"malformed licenses for {artifact['name']}")
+        licenses = {item.get("spdxExpression") or item["value"] for item in entries}
+        require(len(licenses) == 1 and all(licenses),
+                f"license needs review for {artifact['name']}")
+        packages.append({"name": artifact["name"], "version": artifact["version"],
+                         "license": licenses.pop(), "purl": artifact["purl"]})
+    return sorted(packages, key=package_key)
+
+
+def discover(path, dest, archive=False):
+    """Inspect a new build before a reviewed manifest exists."""
+    require(not path.is_symlink(), "linked scan target")
+    if archive:
+        require(path.is_file() and path.suffix == ".tar", "Docker tar required")
+    else:
+        require(path.is_dir(), "software directory required")
+    dest.mkdir(parents=True, exist_ok=False)
+    target = ("docker-archive:" if archive else "dir:") + str(path.resolve())
+    report = run_json("syft", [target, "-o", "syft-json"], dest / "inventory.syft.json")
+    (dest / "packages.json").write_bytes(encode(inventory(report)))
+
+
+def findings(report, threshold, exceptions=()):
+    require(isinstance(report["matches"], list), "malformed Grype matches")
+    require(not report.get("ignoredMatches"), "review ignored findings before proceeding")
+    result = []
+    for match in report["matches"]:
+        vuln = match["vulnerability"]
+        # Grype omits the field when it has an advisory ID but no metadata.
+        severity = vuln.get("severity") or "Unknown"
+        label(severity, "severity")
+        advisory, purl = vuln["id"], match["artifact"]["purl"]
+        label(advisory, "advisory ID")
+        require(isinstance(purl, str), "invalid finding purl")
+        blocked = severity not in SEVERITIES or SEVERITIES.index(severity) >= SEVERITIES.index(threshold)
+        ex = next((e for e in exceptions if e["advisory"] == advisory and e["purl"] == purl), None)
+        result.append({"id": advisory, "purl": purl, "severity": severity,
+                       "decision": "excepted" if blocked and ex else "block" if blocked else "review",
+                       "exception": ex["record"] if blocked and ex else None})
+    return result
+
+
+def scan_sbom(sbom, dest):
+    return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest)
+
+
+def review(project, manifest, policy, evidence):
+    evidence.mkdir(parents=True, exist_ok=False)
+    rows = []
+    for c in manifest["components"]:
+        key = c["id"]
+        item = {"id": key, "version": c["version"], "owner": c["owner"],
+                "files_sha256": identity(c)}
+        rows.append(item)
+        if c["type"] not in SOFTWARE:
+            item["scope"] = "file integrity and metadata only; requires human review"
+            continue
+        folder = (project / "payload" / key).resolve()
+        target = ("docker-archive:" + str(folder / c["image"]["archive"])
+                  if c["type"] == "container" else "dir:" + str(folder))
+        syft_path = evidence / (key + ".syft.json")
+        grype_path = evidence / (key + ".grype.json")
+        raw = run_json("syft", [target, "-o", "syft-json"], syft_path)
+        observed = inventory(raw)
+        (evidence / (key + ".observed.json")).write_bytes(encode(observed))
+        require(observed == sorted(c["packages"], key=package_key),
+                f"{key}: package drift, compare {key}.observed.json with release.json")
+        report = scan_sbom(syft_path, grype_path)
+        exceptions = [e for e in policy["exceptions"] if e["component"] == key]
+        item.update({"scope": "package inventory, license and vulnerability checks",
+                     "syft": raw["descriptor"]["version"], "syft_sha256": digest(syft_path),
+                     "grype": report["descriptor"]["version"], "grype_sha256": digest(grype_path),
+                     "findings": findings(report, policy["block_at"], exceptions)})
+    require(any("syft" in row for row in rows), "live gate requires a software component")
+    (evidence / "reviews.json").write_bytes(encode(rows))
+    blockers = [f for row in rows for f in row.get("findings", []) if f["decision"] == "block"]
+    require(not blockers, f"{len(blockers)} blocking findings, see private reviews.json")
+    return rows
+
+
+def monitor(folder, evidence, threshold):
+    """Recheck supported public release SBOMs. Never inherit past waivers."""
+    index = read(folder / "index.json")
+    require(isinstance(index, dict), "expected a filename to digest mapping")
+    require(set(index) == {p.name for p in folder.glob("*.cdx.json")}, "support index mismatch")
+    if not index:
+        print("No supported releases enrolled. No historical releases scanned.")
+        return
+    evidence.mkdir(parents=True, exist_ok=False)
+    failures = []
+    for name, expected in sorted(index.items()):
+        path = folder / name
+        try:
+            require(not path.is_symlink() and digest(path) == expected, "support digest mismatch")
+            bom = read(path)
+            require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
+                    and {"name": "releasekit:mode", "value": "candidate"} in
+                    bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
+            report = scan_sbom(path, evidence / (name + ".grype.json"))
+            rows = findings(report, threshold)
+            (evidence / (name + ".review.json")).write_bytes(encode(rows))
+            require(not any(f["decision"] == "block" for f in rows), "blocking findings")
+            print(f"{name}: reviewed {len(rows)} findings")
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
+            print(f"{name}: {err}")
+            failures.append(name)
+    require(not failures, f"follow up on {len(failures)} supported release(s)")

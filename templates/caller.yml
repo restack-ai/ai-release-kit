@@ -1,0 +1,22 @@
+# Copy to .github/workflows/assurance.yml in the consumer repository.
+# Replace YOUR-ORG and REPLACE_WITH_REVIEWED_COMMIT_SHA before committing.
+name: Release assurance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assurance:
+    uses: YOUR-ORG/ai-release-kit/.github/workflows/reusable-assurance.yml@REPLACE_WITH_REVIEWED_COMMIT_SHA
+    with:
+      project: project
+      # For a release assembled from multiple public repositories, replace
+      # the project line with the following input.
+      # sources: product/sources.json

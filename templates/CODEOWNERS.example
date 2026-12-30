@@ -1,0 +1,14 @@
+# Replace example owners, verify repository access, then copy to .github/CODEOWNERS.
+# The last matching line applies. Listing several owners permits any one to review.
+*                       @example/maintainers
+/.github/               @example/platform
+/releasekit/            @example/platform
+/tools/                 @example/platform
+/product/sources.json   @example/release
+/product/policy.json    @example/security
+/project/release.json   @example/release
+/project/payload/       @example/app
+/project/payload/model/ @example/ml
+/project/policy.json    @example/security
+/supported/             @example/security
+/SECURITY.md            @example/security

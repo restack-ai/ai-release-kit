@@ -1,0 +1,28 @@
+# Supported public releases
+
+The initial index is empty. The weekly job reports that no historical release was scanned until you enroll one. Keep an independent record of the support window and the security contact. Do not enroll private SBOMs in a public repository.
+
+After publishing a reviewed candidate, copy its exact public SBOM here under a unique filename and add its SHA-256 to `index.json`. The following example runs at the repository root in a separate PR. Change the destination filename for each release.
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+import hashlib, json
+
+folder = Path("supported")
+target = folder / "scalar-predictor-v1.0.0.cdx.json"
+index = folder / "index.json"
+items = json.loads(index.read_text())
+data = Path("out/candidate/bundle/sbom.cdx.json").read_bytes()
+if target.exists() or target.name in items:
+    raise SystemExit("release already enrolled")
+target.write_bytes(data)
+items[target.name] = hashlib.sha256(data).hexdigest()
+index.write_text(json.dumps(items, indent=2, sort_keys=True) + "\n")
+PY
+python3 -m releasekit monitor
+```
+
+Review the digest against the publication record. The current severity threshold applies. Prior exceptions do not carry over. For a failure, inspect the private local reports, evaluate exposure and contact the security reviewer. The recheck uses published package identifiers and may miss matches available from native scanner metadata. Rescan the original binaries and retained native reports for high-risk investigations.
+
+At end of support, record the decision and remove both the file and the corresponding index entry in a reviewed change. Retain historical evidence according to your policy.
