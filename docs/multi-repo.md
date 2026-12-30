@@ -101,6 +101,12 @@ python3 -P -m releasekit candidate
 python3 -P -m releasekit verify out/candidate/bundle/*.zip
 ```
 
+### Pin a reviewed plan
+
+After reviewing the exact `sources.json` bytes and the linked decisions, record the lowercase SHA-256 in a separate, access-controlled location. Use `sha256sum product/sources.json` on the reviewer's trusted checkout. Supply the saved value as `KIT_APPROVED_SOURCES_SHA256` in the local candidate environment or as a GitHub Actions variable in the caller repository. Do not calculate this value from the candidate checkout during the job.
+
+When a pin is set, `candidate` rejects a different plan, including a changed review reference. It also rejects a fallback to single-project mode. The check runs before the software scans. Remove the pin when deliberately switching to a single project. An unset pin produces a warning for a multi-repository candidate. The private receipt records `sources_pin_verified` as `true` only on a match. The digest covers the plan. The policy has its own hash, and approval authority still requires independent verification.
+
 ## 4. Verify and preserve the evidence
 
 | Location beneath the output directory | Audience | Contents |

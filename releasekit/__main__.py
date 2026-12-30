@@ -19,6 +19,11 @@ def git(directory, *args):
     return subprocess.check_output(["git", "-C", str(directory), *args], text=True).strip()
 
 
+def warn(message):
+    prefix = "::warning::" if os.getenv("GITHUB_ACTIONS") == "true" else "WARNING: "
+    print(prefix + message, file=sys.stderr)
+
+
 def source(config, manifest):
     """Verify the product checkout and its committed policy and input manifest."""
     require(not config.is_symlink(), "linked product manifest")
@@ -96,7 +101,14 @@ def process(args, project, source_map=None):
             f"{output} already exists, archive previous evidence or choose a new --out")
     require(not output.resolve().is_relative_to((project / "payload").resolve()),
             "output cannot be inside the payload")
-    commit = source(config, manifest) if command == "candidate" else None
+    if command == "candidate":
+        commit = source(config, manifest)
+        approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
+        if approved:
+            require(source_map and approved == source_map["sources_sha256"],
+                    "expected the approved sources.json digest, check KIT_APPROVED_SOURCES_SHA256")
+        elif source_map:
+            warn("No approved sources.json digest supplied. Check review references before release.")
     output.mkdir(parents=True)
     private = output / "private"
     if command in ("scan", "candidate"):
@@ -129,6 +141,7 @@ def process(args, project, source_map=None):
             if source_map:
                 receipt["source_map_sha256"] = digest(private / "source-map.json")
                 receipt["sources_sha256"] = source_map["sources_sha256"]
+                receipt["sources_pin_verified"] = bool(approved)
             (private / "receipt.json").write_bytes(encode(receipt))
         staging.rename(output / "bundle")
     print(output / "bundle" / path.name, checksum)

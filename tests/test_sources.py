@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -42,7 +42,8 @@ class SourceTest(unittest.TestCase):
         self.out = self.base / "result"
         self.flags = ["--sources", str(self.config), "--repos", str(self.repos),
                       "--out", str(self.out)]
-        env = patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "KIT_REPOS": "", "KIT_SOURCES": ""})
+        env = patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "KIT_REPOS": "", "KIT_SOURCES": "",
+                                      "KIT_APPROVED_SOURCES_SHA256": ""})
         env.start()
         self.addCleanup(env.stop)
         context = redirect_stdout(io.StringIO())
@@ -155,10 +156,13 @@ class SourceTest(unittest.TestCase):
             cli(self.flags + ["lock"])
 
     def test_tagged_parent_receipt(self):
-        with patch("releasekit.scanners.run_json", side_effect=fake_tools):
+        warning = io.StringIO()
+        with patch("releasekit.scanners.run_json", side_effect=fake_tools), redirect_stderr(warning):
             cli(self.flags + ["candidate"])
+        self.assertIn("No approved sources.json digest", warning.getvalue())
         private = self.out / "candidate/private"
         receipt = read(private / "receipt.json")
+        self.assertFalse(receipt["sources_pin_verified"])
         self.assertEqual(receipt["commit"], git(self.product, "rev-parse", "HEAD"))
         self.assertEqual(receipt["source_map_sha256"], digest(private / "source-map.json"))
         self.assertEqual(receipt["sources_sha256"], digest(self.config))
@@ -166,12 +170,31 @@ class SourceTest(unittest.TestCase):
             self.assertEqual(expected["commit"], actual["commit"])
             self.assertEqual(expected["review"], actual["review"])
 
+    def test_review_reference_change_requires_a_new_approved_digest(self):
+        approved = digest(self.config)
+        self.spec["sources"][0]["review"] = "UNVERIFIED"
+        self.rewrite()
+        git(self.product, "add", "sources.json")
+        git(self.product, "commit", "--quiet", "-m", "Change review reference")
+        git(self.product, "tag", "-f", self.spec["version"])
+        with patch.dict(os.environ, {"KIT_APPROVED_SOURCES_SHA256": approved}), \
+             patch("releasekit.scanners.run_json", side_effect=fake_tools):
+            with self.assertRaisesRegex(GateError, "approved sources"):
+                cli(self.flags + ["candidate"])
+            self.assertFalse((self.out / "candidate").exists())
+            os.environ["KIT_APPROVED_SOURCES_SHA256"] = digest(self.config)
+            cli(self.flags + ["candidate"])
+        receipt = read(self.out / "candidate/private/receipt.json")
+        self.assertTrue(receipt["sources_pin_verified"])
+        self.assertEqual(receipt["sources_sha256"], digest(self.config))
+
     def test_parent_change_during_scan(self):
         def changed(tool, args, dest):
             self.spec["sources"][0]["review"] = "changed"
             self.rewrite()
             return fake_tools(tool, args, dest)
-        with patch("releasekit.scanners.run_json", side_effect=changed):
+        with patch("releasekit.scanners.run_json", side_effect=changed), \
+             patch.dict(os.environ, KIT_APPROVED_SOURCES_SHA256=digest(self.config)):
             with self.assertRaisesRegex(GateError, "changed after assembly"):
                 cli(self.flags + ["candidate"])
         self.assertFalse((self.out / "candidate/bundle").exists())

@@ -63,6 +63,7 @@ jobs:
         env: &settings
           KIT_PROJECT: ${{ inputs.project }}
           KIT_SOURCES: ${{ inputs.sources }}
+          KIT_APPROVED_SOURCES_SHA256: ${{ vars.KIT_APPROVED_SOURCES_SHA256 }}
           PYTHONPATH: ${{ github.workspace }}/kit
         run: |
           python -I - <<'PY'

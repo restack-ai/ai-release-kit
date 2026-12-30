@@ -57,7 +57,8 @@ class KitTest(unittest.TestCase):
         self.project = self.root / "project"
         shutil.copytree(EXAMPLE, self.project)
         self.m, self.p = load_project(self.project)
-        env = patch.dict(os.environ, {"KIT_SOURCES": "", "KIT_REPOS": ""})
+        env = patch.dict(os.environ, {"KIT_SOURCES": "", "KIT_REPOS": "",
+                                      "KIT_APPROVED_SOURCES_SHA256": ""})
         env.start()
         self.addCleanup(env.stop)
         self.runtime, self.model = self.m["components"]
@@ -242,6 +243,9 @@ class KitTest(unittest.TestCase):
         git("tag", self.m["version"])
         with chdir(self.root), patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}), \
              patch("releasekit.scanners.run_json", side_effect=fake_tools), redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ, KIT_APPROVED_SOURCES_SHA256="a" * 64), \
+                 self.assertRaisesRegex(GateError, "approved sources"):
+                cli(["--project", "project", "candidate"])
             cli(["--project", "project", "candidate"])
             output = self.root / "out/candidate"
             path = next((output / "bundle").glob("*.zip"))
