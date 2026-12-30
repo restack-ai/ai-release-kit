@@ -116,7 +116,9 @@ When a pin is set, `candidate` rejects a different plan, including a changed rev
 | `candidate/private/receipt.json` | Release team | Product commit, version, plan hash, source map hash, scan review digest and ZIP hash |
 | `candidate/private/` | Component and security reviewers | Native scanner output, normalized package lists and policy decisions |
 
-The demo also writes `demo/private/source-map.json` for inspection. It has no scan receipt. The candidate receipt records a pending human decision. Configure [encrypted evidence export](github.md#evidence-and-approval) before relying on CI to retain these records. A public product repository makes the plan itself public, even though the ZIP and SBOM omit the source map.
+After assembly and the candidate's tag and plan checks, the kit saves the source map before starting the scanners. A blocked scan can leave a map and partial reports. A map alone proves neither a successful scan nor approval. A changed map stops packaging. The demo also writes `demo/private/source-map.json` for inspection and has no scan receipt.
+
+The candidate receipt records a pending human decision. Configure [encrypted evidence export](github.md#evidence-and-approval) before relying on CI to retain these records. A public product repository makes the plan itself public, even though the ZIP and SBOM omit the source map.
 
 ## Trust and scale limits
 

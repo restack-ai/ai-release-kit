@@ -29,24 +29,12 @@ jobs:
     timeout-minutes: 20
     steps:
       # The github context identifies the caller. The job context identifies this kit.
-      - &identity
-        name: Require a resolvable kit workflow on GitHub.com
-        env:
-          KIT_REPO: ${{ job.workflow_repository }}
-          KIT_SHA: ${{ job.workflow_sha }}
-        run: |
-          [[ -n "$KIT_REPO" && "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo 'The reusable workflow needs GitHub.com job workflow identity.' >&2
-            exit 1
-          }
       - &kit
-        name: Check out the kit at the same revision as the reusable workflow
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        name: Stage the kit at the same revision as the reusable workflow
+        uses: $/.github/actions/stage-kit
         with:
           repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: kit
-          persist-credentials: false
+          sha: ${{ job.workflow_sha }}
       - &caller
         name: Check out the caller independently
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -102,11 +90,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_id: ${{ steps.handoff.outputs.artifact_id }}
     env:
       KIT_CANDIDATE_ON_TAG: ${{ inputs.candidate_on_tag }}
     steps:
-      - *identity
       - *kit
       - *caller
       - *python
@@ -120,24 +107,7 @@ jobs:
         id: gate
         working-directory: subject
         env: *settings
-        run: |
-          export KIT_SYFT="$RUNNER_TEMP/scanners/syft" KIT_GRYPE="$RUNNER_TEMP/scanners/grype"
-          candidate=false
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
-            if [[ "$KIT_CANDIDATE_ON_TAG" == true ]]; then
-              candidate=true
-            else
-              echo '::notice::Product candidates are disabled for this v* tag. Only the checks and scan run.'
-            fi
-          fi
-          # Written first so a failed candidate still seals its partial evidence.
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-          if [[ "$candidate" == true ]]; then
-            python -P -m releasekit --out "$RUNNER_TEMP/result" candidate
-            python -P -m releasekit verify "$RUNNER_TEMP/result/candidate/bundle/"*.zip
-          else
-            python -P -m releasekit --out "$RUNNER_TEMP/result" scan
-          fi
+        run: bash "$GITHUB_WORKSPACE/kit/tools/gate-release.sh"
       - name: Encrypt private tag evidence for the review team
         id: seal
         if: ${{ !cancelled() && steps.gate.outputs.candidate == 'true' }}
@@ -170,3 +140,15 @@ jobs:
             ${{ runner.temp }}/result/candidate/bundle/sbom.cdx.json
           retention-days: 7
           if-no-files-found: error
+      - name: Require a valid artifact ID before the release handoff
+        id: handoff
+        if: steps.gate.outputs.candidate == 'true'
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          LC_ALL: C
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || {
+            echo 'The candidate upload did not report a positive decimal artifact ID.' >&2
+            exit 1
+          }
+          echo "artifact_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"

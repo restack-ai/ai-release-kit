@@ -1,6 +1,21 @@
-# Validation for 0.2.1
+# Validation for 0.2.2
 
-The measurements in this first section were taken before v0.2.1 was published. Later hosted results and checks for the current tag behavior are [listed separately](#tag-behavior-regression).
+Run `python3 -m unittest discover -s tests -v` in a clean extraction. Check the output for skipped tests and see [local requirements](../CONTRIBUTING.md#local-checks). The reusable assurance workflow runs this suite from the staged kit on each invocation.
+
+| Test | What it covers |
+| --- | --- |
+| [Kit staging](../tests/test_stage_kit.py) | Copies the kit without a Git checkout. Refuses a missing workflow identity or an occupied destination. |
+| [Tag routing](../tests/test_gate.py) | Runs the shipped [gate](../tools/gate-release.sh) and CLI against a temporary Git repository with two tags on the same commit. Checks the caller settings, failure path and public upload paths. |
+| [Artifact handoff](../tests/test_handoff.py) | Runs both ID checks. Empty, malformed and non-ASCII IDs must leave the output empty. |
+| [Monitoring](../tests/test_adoption.py) | Counts successful rechecks. An empty index or a failing scan cannot produce a successful count. |
+
+The offline suite uses scanner fixtures. It checks selected workflow settings as text. Use the [hosted trial](#first-github-hosted-trial) to verify GitHub expression evaluation, private kit sharing and the artifact ID returned by the service. Use a separate test repository and keep trial SBOMs out of your production support index.
+
+`actionlint` 1.7.12 flags the [`$/` action syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) and the [job workflow identity fields](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). In both reusable workflows, check that the hosted log records the expected kit repository and full commit SHA.
+
+## Historical results for 0.2.1
+
+These measurements were taken before v0.2.1 was published. Later hosted results and checks for the current tag behavior are [listed separately](#tag-behavior-regression).
 
 The Linux runs used Python 3.11.13, 3.12.13 and 3.13.15 with Git 2.43.0. Run `python3 -m unittest discover -s tests -v` in a clean extraction. The offline tests use temporary Git repositories, synthetic scanner reports and a disposable OpenPGP key. The [three-repository example](../examples/multi-repo/README.md) exercises the public package and private source map.
 
@@ -21,8 +36,6 @@ The Linux runs used Python 3.11.13, 3.12.13 and 3.13.15 with Git 2.43.0. Run `py
 We ran the ten workflow shell cases with scanner fixtures and again with Syft 1.58.0 and Grype 0.124.0. The live runs used a valid database built on 2026-12-30 at 06:20 UTC. Local Git objects replaced the fictional component remotes. The sample contains one synthetic Python package. The results cannot establish that a product has no vulnerabilities.
 
 We also ran eight local `act` cases covering a PR, tag, empty index, required enrollment, enrolled SBOM, changed digest, missing key and invalid key. The emulator used local checkouts, Python setup, workflow identity and an artifact test server. The pinned upload action sent the public files and encrypted reports separately to that server. GitHub-hosted runners, repository controls and hosted retention were untested at that point.
-
-`actionlint` 1.7.12 reports the two `job.workflow_*` properties as unknown. GitHub.com documents both in its [reusable workflow example](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). Keep the identity check enabled for hosted runs.
 
 ## Repeat the scanner check
 
@@ -53,7 +66,7 @@ These runs predate `candidate_on_tag`. They did not cover calls from another rep
 | Consumer opt-out | Set `candidate_on_tag: false` in that caller. Push a `v*` tag. | Checks and scan pass. No artifacts and an empty `artifact_id`. |
 | Ordinary runs | Open a pull request, push to `main` and start a manual run, with candidates enabled. | Checks and scan run. No artifacts and an empty `artifact_id`. |
 
-Read `artifact_id` from a downstream job that declares `needs: assurance`. Record the kit commit, caller repository, event and result for each case.
+Use the [template handoff](github.md#hand-off-a-candidate) to compare the verified ID with the candidate artifact ID from the same run. The artifact must contain exactly the ZIP, its checksum and `sbom.cdx.json`. In every case without a candidate the handoff must be skipped. Record the kit commit, caller repository, event and result for each case.
 
 ## First GitHub-hosted trial
 

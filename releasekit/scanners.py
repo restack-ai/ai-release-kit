@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
-                   read, require)
+                   read, require, start_evidence)
 
 
 def run_json(tool, args, dest):
@@ -104,8 +104,8 @@ def scan_sbom(sbom, dest):
     return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest)
 
 
-def review(project, manifest, policy, evidence):
-    evidence.mkdir(parents=True, exist_ok=False)
+def review(project, manifest, policy, evidence, *, source_map=None):
+    start_evidence(evidence, source_map)
     rows = []
     for c in manifest["components"]:
         key = c["id"]

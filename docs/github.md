@@ -6,9 +6,9 @@
 
 With neither variable configured, a `v*` tag marks a version of the kit. The local caller runs the checks and scans the bundled example, with no product candidate or upload. Setting either variable opts this caller into product tag gating. A `v*` tag must then match the product version in the manifest exactly before a candidate is built.
 
-The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` input. Rerunning a workflow for either tag uses the old workflow. To set the input, pin a reviewed kit revision whose reusable workflow declares it.
+The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` input. Rerunning a workflow for either tag uses the old workflow. To set the input, pin a reviewed kit revision whose reusable workflow declares it. The [differences from v0.2.0 and v0.2.1](#differences-from-v020-and-v021) are listed below.
 
-**Use a central kit from another public project.** Host the reviewed kit in a public GitHub.com repository. Copy [the caller template](../templates/caller.yml) into the consumer repository as `.github/workflows/assurance.yml`. Replace `YOUR-ORG/ai-release-kit` with the host repository and `REPLACE_WITH_REVIEWED_COMMIT_SHA` with the verified 40-character commit SHA from that repository. Set the inputs in the caller file, check the default branch filter, and submit a test pull request. No kit source files, deployment secrets or personal access tokens are needed in the consumer.
+**Use a central kit from another project.** Host the reviewed kit in a GitHub.com repository. A public kit works for any caller whose Actions policy allows it. For a private kit, first [share it within your organization](#share-a-private-kit). Copy [the caller template](../templates/caller.yml) into the consumer repository as `.github/workflows/assurance.yml`. Replace `YOUR-ORG/ai-release-kit` with the host repository and `REPLACE_WITH_REVIEWED_COMMIT_SHA` with the verified 40-character commit SHA from that repository. Set the inputs in the caller file, check the default branch filter, and submit a test pull request. No kit source files, deployment secrets, deploy keys or personal access tokens are needed in the consumer.
 
 | Caller setting | Meaning |
 | --- | --- |
@@ -17,15 +17,56 @@ The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` 
 | `with.candidate_on_tag` | Assurance only. Optional boolean, default `true`. Existing consumers that omit it keep building candidates on `v*` tag pushes. With `false`, tag pushes still run the checks and scan, and `artifact_id` is empty. |
 | `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
 | `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push with `candidate_on_tag` enabled. Empty in all other runs. Use only from a downstream job that declares `needs: assurance`. |
+| `needs.handoff.outputs.artifact_id` | The same ID after the caller template's `handoff` job checks its format. Use this value in a [separate publisher](#hand-off-a-candidate). |
 
-Pass the settings as workflow inputs. The caller's workflow-level environment variables do not propagate to reusable workflows. A nonempty, literal `sources` input keeps a missing variable from silently selecting the single-project example. Prefer this in production. The `uses` reference must be a literal. Check both repositories’ Actions settings for access to the referenced workflows and Actions. The caller's repository token grants read-only contents access. The shared kit must be publicly readable for the cross-repository checkout in this example.
+Pass the settings as workflow inputs. The caller's workflow-level environment variables do not propagate to reusable workflows. A nonempty, literal `sources` input keeps a missing variable from silently selecting the single-project example. Prefer this in production. The `uses` reference must be a literal. Check both repositories’ Actions settings for access to the referenced workflows and Actions. The caller's repository token grants read-only contents access.
+
+### Share a private kit
+
+The reusable workflows stage their own kit with `uses: $/.github/actions/stage-kit`. [GitHub resolves `$/`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses) to the repository and commit of the running reusable workflow. The 40-character SHA in the caller therefore selects both the workflow and the kit files. This works on GitHub.com without a personal access token or deploy key.
+
+Other repositories can call a private kit only if they are private and the kit's Actions settings allow it. Public repositories need a public kit.
+
+1. Confirm that you trust every private repository in the organization, including its outside collaborators. The setting in the next step does not select individual repositories.
+2. In the kit repository, open **Settings → Actions → General**. Under **Access**, select **Accessible from repositories in the 'ORGANIZATION-NAME' organization**, then save.
+3. Pin the reviewed kit SHA in a private test caller and open a pull request.
+
+[GitHub warns about this setting](https://docs.github.com/en/actions/how-tos/reuse-automations/share-with-your-organization). Outside collaborators on a calling repository gain indirect access to the private kit and can view the logs of runs that use it. GitHub gives the runner a read token for the kit repository that expires after one hour. Kit test output and file names can appear in those logs. Keep secrets and confidential material out of the kit.
+
+This access covers the kit only. `fetch-sources` reads component repositories over HTTPS without credentials, so every repository in `sources.json` must be public. Sharing a private component repository through Actions settings does not change that.
+
+### Hand off a candidate
+
+[The caller template](../templates/caller.yml) includes a `handoff` job. It runs only on a tag push with a nonempty candidate ID, and it has no token permissions. It checks that the ID is a positive decimal number. **It does not approve, publish or deploy anything.**
+
+If you add a separate publisher to the same workflow, make `handoff` its prerequisite.
+
+- Declare `needs: handoff` and select the artifact by `needs.handoff.outputs.artifact_id`.
+- Leave out `always()` and similar status overrides. The publisher is then skipped whenever `handoff` is skipped or fails.
+- Verify the ZIP checksum, the reviewed digest and the human approval in the publisher. The handoff checks none of them.
+- Grant write or identity permissions to the publisher job only.
+
+With `candidate_on_tag: false`, the checks and scan still run. The ID stays empty and `handoff` is skipped. The local caller also scans successfully if both product variables disappear. Never treat a successful scan alone as permission to publish. Existing callers can copy the `handoff` job from the template.
+
+The upload finishes before the workflow can check its ID. If the ID is missing or invalid, the job fails and withholds the output. The uploaded files may still be downloadable during the seven-day retention period.
+
+### Differences from v0.2.0 and v0.2.1
+
+| Behavior | `v0.2.0` and `v0.2.1` | `v0.2.2` |
+| --- | --- | --- |
+| Kit files | Checked out with the caller's token. A call from another repository needs a public kit. | Staged through `$/`. The kit can be public or shared privately. |
+| `candidate_on_tag` | Not declared. Every `v*` tag push attempts a candidate. Remove the input from the caller when you pin these tags. | Optional, default `true`. |
+| `artifact_id` | Passed on from the upload step without a format check. | Checked before output. An invalid ID fails the job. |
+| Monitored count | Not printed. | Printed when every enrolled release passes. |
+
+`require_enrolled` is available from `v0.2.1`. Changing the pinned SHA changes the workflow and the kit together, so test the new pin in a pull request.
 
 ### Execution boundary
 
-Both jobs check out the kit and the caller in separate locations. The platform supplies the kit's repository and exact revision via `job.workflow_repository` and `job.workflow_sha`. The job stops if those fields are unavailable. This version targets GitHub.com hosted runners. GitHub Enterprise Server does not expose these fields.
+Both jobs stage the kit and check out the caller in separate locations. The platform supplies the kit's repository and exact revision via `job.workflow_repository` and `job.workflow_sha`. The job stops if those fields are unavailable. This version targets GitHub.com hosted runners. GitHub Enterprise Server does not expose these fields or support `$/`.
 
-- Unit tests run in the kit checkout, with no consumer-specific kit settings. Run your application's tests in a separate job.
-- Inventory and release commands run in the caller checkout so tag and Git checks apply to the product. The CLI resolves from the kit via `PYTHONPATH` with Python's safe-path option. Dependency installation and schema validation use isolated Python in the kit checkout.
+- Unit tests run in the staged kit, with no consumer-specific kit settings. Run your application's tests in a separate job.
+- Inventory and release commands run in the caller checkout so tag and Git checks apply to the product. The CLI resolves from the kit via `PYTHONPATH` with Python's safe-path option. Dependency installation and schema validation use isolated Python in the staged kit.
 - In multi-repository mode, both jobs fetch pinned public sources to a temporary directory. Keep private repositories and credentials out of this route. The offline example repositories are intended for local rehearsal.
 - Output and scanner binaries stay in runner temporary storage outside the caller checkout. The candidate artifact contains only the distribution ZIP, its checksum and public SBOM. A separate, optional artifact contains encrypted evidence. No deployment or release permissions are granted.
 
@@ -49,7 +90,7 @@ See GitHub's [job context and workflow identity](https://docs.github.com/en/acti
 | Push of a `v*` tag matching the product version, with candidates enabled | Offline checks, live scans, tag and commit checks, candidate verification and schema validation | Candidate ZIP, checksum and public SBOM for seven days. Optional encrypted evidence uses the repository retention period. |
 | Monday at 04:17 UTC or manual monitoring | Grype scan of enrolled public SBOMs | Optional encrypted monitoring reports |
 
-Pull request, branch and manual runs never create candidates, whatever the value of `candidate_on_tag`.
+Only a push of a lowercase `v*` tag can create a candidate. Pull request, branch and manual runs never create candidates. A custom caller that passes an uppercase `V*` tag runs a scan and receives an empty ID.
 
 A candidate can be downloaded by users who have access to the workflow run. Only use this workflow with material cleared for that audience. For embargoed releases, build and store candidates in a separate private environment. Uploading an artifact does not create a GitHub Release.
 
@@ -60,6 +101,25 @@ The [local schedule](../.github/workflows/monitor.yml) calls [reusable monitorin
 Keep `supported/index.json` and the published `*.cdx.json` files in that consumer’s `supported/` directory. Start the index with `{}` and follow the [enrollment steps](../supported/README.md) after publication. Run monitoring manually to confirm the expected releases are enrolled. An empty index emits a warning. After the first enrollment, set the caller repository variable `KIT_REQUIRE_ENROLLED` to `true` for the supplied callers. Custom callers can set `with.require_enrolled` directly.
 
 Monitoring reads `policy.json` from the selected project or beside the selected sources file. It runs Grype on published inventories without fetching component repositories. A nonempty run records the threshold, enrolled digests and per-file failures in `summary.json`. A maintainer must triage failures. The job does not open a public issue.
+
+### Check the monitored count
+
+A successful job alone does not show that a release was scanned. Without `require_enrolled`, an empty index also succeeds.
+
+1. Count the entries in the consumer's `supported/index.json`.
+2. Open the **Recheck public SBOMs enrolled in the caller** step in the run log. Find `Supported releases scanned: N`.
+3. Confirm that `N` equals the number of entries. Compare the file names in the log with your support records, because the kit cannot detect a release that nobody enrolled.
+
+The count appears only when every enrolled release passes. If any release fails, the job fails without a count. Read the per-file lines in the log and the `failures` field in `summary.json`. An empty index prints a warning and no count, or fails with `require_enrolled`.
+
+### Test monitoring outside production support
+
+Use a separate test repository so that a trial release never enters your production support index.
+
+1. Build a candidate there from public, redistributable inputs with a disposable version tag.
+2. Enroll its `sbom.cdx.json` in that repository's `supported/` directory only. Monitoring rejects a demo SBOM.
+3. Set `KIT_REQUIRE_ENROLLED` to `true`, run monitoring manually and check the count.
+4. Empty the test index to `{}`, remove the SBOM file and run again. Confirm that the job fails.
 
 ## Local release rehearsal
 

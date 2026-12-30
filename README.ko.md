@@ -1,4 +1,4 @@
-# AI Release Kit v0.2.1 한국어 안내
+# AI Release Kit v0.2.2 한국어 안내
 
 [English](README.md) · [팀별 역할](docs/operations.md) · [입력 형식](docs/profile.md) · [GitHub 설정](docs/github.md)
 
@@ -6,7 +6,9 @@ AI 서비스를 만드는 팀이나 오픈소스 유지관리자가 배포 파�
 
 예제 제품 `scalar-predictor v1.0.0`은 추론 앱 `1.2.0`, 앱에 포함된 라이브러리 `0.4.0`, 모델 `0.2.0`을 함께 배포합니다. 모델 버전만 바뀌어도 제품의 새 릴리스에서 어떤 가중치를 사용했는지 확인할 수 있습니다.
 
-**이전 버전으로 여러 언어를 함께 배포했다면 원본 파일을 다시 검사하세요.** Syft 환경 설정에 따라 일부 패키지가 목록에서 빠질 수 있었습니다. v0.2.1의 `scan`으로 원본 배포 파일을 검사하고 검토한 목록과 대조하세요. 기존 SBOM만 재검사하면 누락된 항목을 발견할 수 없습니다.
+v0.2.2에서는 같은 조직의 비공개 저장소에서 키트를 호출할 수 있습니다. 제품 태그로 생성한 후보는 배포 작업에 넘기기 전에 아티팩트 ID를 확인합니다. 주간 검사 로그에는 지원 중인 SBOM을 몇 건 검사했는지 표시합니다.
+
+**v0.2.1 이전에 여러 언어를 함께 배포했다면 원본 파일을 다시 검사하세요.** Syft 환경 설정에 따라 일부 패키지가 목록에서 빠질 수 있었습니다. 현재 버전의 `scan`으로 원본 배포 파일을 검사하고 검토한 목록과 대조하세요. 기존 SBOM만 재검사하면 누락된 항목을 발견할 수 없습니다.
 
 ## 1. 오프라인으로 실행하기
 
@@ -44,6 +46,8 @@ python3 -m releasekit --sources out/example/product/sources.json --repos out/exa
 
 모델만 변경되면 새 모델 버전과 커밋을 선택하고 제품 버전을 올립니다. 변경하지 않은 앱의 기존 버전은 유지할 수 있습니다. 후보 생성 시 앱도 최신 취약점 정보로 다시 검사합니다. 예제의 저장소 주소는 로컬 실습용이므로 GitHub에서 가져오거나 푸시하지 마세요.
 
+여러 저장소의 구성요소를 조합할 때는 검사 전에 `private/source-map.json`에 출처와 커밋을 기록합니다. 검사가 중단되어도 이 파일로 입력을 추적할 수 있습니다. 검사 중 출처 기록이 바뀌면 릴리스 후보를 만들지 않습니다.
+
 ## 3. 팀에 맞게 바꾸기
 
 ```bash
@@ -62,8 +66,8 @@ python3 -m releasekit scan
 1. 테스트에서 쓰는 원본 예제는 유지하고 `project/payload/`에 배포 대상 파일만 넣습니다. 공개할 수 없는 가중치와 고객 데이터는 공개 저장소에 넣지 마세요.
 2. `inventory` 결과인 `out/inventory/packages.json`을 실제 빌드와 대조하고 검토한 항목을 `project/release.json`에 반영합니다. 파일을 바꾼 뒤 `python3 -m releasekit lock`으로 해시를 갱신하고 변경 내역을 검토합니다.
 3. `policy.json`에서 라이선스 목록과 차단 기준을 정합니다. 예제는 High 이상과 심각도 미상 항목을 차단합니다. 예외에는 해당 구성요소, 버전, 파일 집합의 해시, 패키지, 취약점, 검토자와 만료일이 필요합니다.
-4. GitHub 저장소 변수 `KIT_PROJECT`를 `project`로 설정합니다. PR에서 검사하고, 검토를 마친 커밋에 제품 버전과 같은 `v*` 태그를 붙이면 후보를 만듭니다. 이 워크플로는 GitHub Release를 자동으로 발행하지 않습니다.
-5. 배포 후 지원 중인 공개 SBOM을 `supported/`에 등록합니다. 매주 재검사하며 미등록 릴리스는 대상에서 빠집니다. 내부 검토 자료는 접근을 제한한 별도 저장소에 보관하세요.
+4. GitHub 저장소 변수 `KIT_PROJECT`를 `project`로 설정합니다. PR에서 검사하고, 검토를 마친 커밋에 제품 버전과 같은 `v*` 태그를 붙이면 후보를 만듭니다. 이 워크플로는 GitHub Release를 자동으로 발행하거나 배포하지 않습니다.
+5. 배포 후 지원 중인 공개 SBOM을 `supported/`에 등록합니다. 매주 재검사하며 미등록 릴리스는 대상에서 빠집니다. [실제 검사한 릴리스 수](docs/github.md#check-the-monitored-count)도 확인하세요. 내부 검토 자료는 접근을 제한한 별도 저장소에 보관하세요.
 
 키트 저장소에 `KIT_PROJECT`와 `KIT_SOURCES`가 모두 없으면 `v*` 태그는 키트 버전을 나타냅니다. 이때는 검사와 예제 스캔만 실행합니다. 둘 중 하나를 설정하면 태그와 제품 버전이 정확히 일치하는지 확인한 뒤 후보를 만듭니다.
 
@@ -73,15 +77,28 @@ python3 -m releasekit scan
 
 | 제품 저장소에 복사할 파일 | 역할 |
 | --- | --- |
-| [templates/caller.yml](templates/caller.yml) | PR 검사, 버전 태그 검증, 릴리스 후보 생성 |
+| [templates/caller.yml](templates/caller.yml) | PR 검사, 버전 태그 검증, 릴리스 후보 생성, 후보 아티팩트 ID 확인 |
 | [templates/caller-monitor.yml](templates/caller-monitor.yml) | 지원 중인 공개 SBOM을 매주 월요일 한국 시간 13시 17분에 재검사하도록 예약 |
 
 1. 두 파일을 제품 저장소의 `.github/workflows/` 아래로 복사합니다. 예시의 조직·저장소와 커밋 자리표시자를 실제 키트 저장소와 검토된 40자리 커밋 SHA로 바꿉니다.
 2. 단일 프로젝트라면 `project`에 프로젝트 디렉터리를 지정합니다. 여러 저장소를 결합한다면 `sources`에 제품 저장소 안의 `product/sources.json` 같은 경로를 지정합니다. 공통 정책은 그 파일과 같은 디렉터리에 둡니다.
 3. 각 구성요소 저장소에는 `component.json`과 `files/`를 함께 커밋합니다. `python3 -m releasekit export-component runtime --dest out/app-input`으로 예제 형식을 확인할 수 있습니다. 제품 명세는 구성요소별로 출처와 커밋을 고정합니다.
 4. 주간 재검사를 쓰려면 제품 저장소에 `supported/index.json`을 만들고 배포한 SBOM과 해시를 등록합니다. 초기 빈 목록 `{}`은 경고를 표시합니다. 운영 환경에서는 `python3 -m releasekit monitor --require-enrolled`로 미등록 상태를 실패 처리할 수 있습니다.
+5. 첫 모니터링은 별도 테스트 저장소에서 확인합니다. 테스트 후보의 SBOM은 그 저장소의 `supported/`에만 등록하고 운영 지원 목록에는 넣지 마세요. 로그의 `Supported releases scanned: N`이 `supported/index.json`의 항목 수와 같아야 합니다. 이 줄은 등록된 릴리스가 모두 통과했을 때만 나옵니다. v0.2.0과 v0.2.1은 이 줄을 출력하지 않습니다.
 
-선택 입력 `candidate_on_tag`의 기본값은 `true`이며 기존 호출 파일은 그대로 동작합니다. `false`로 지정하면 태그 푸시에서 후보를 만들지 않고 `artifact_id`를 비워 둡니다. PR, 브랜치 푸시, 수동 실행에서는 검사와 스캔만 수행합니다. v0.2.0과 v0.2.1은 이 입력을 지원하지 않으므로 [버전별 안내](docs/github.md#choose-a-caller)를 확인하세요.
+선택 입력 `candidate_on_tag`의 기본값은 `true`이며 기존 호출 파일은 그대로 동작합니다. `false`로 지정하면 태그 푸시에서 후보를 만들지 않고 `artifact_id`를 비워 둡니다. PR, 브랜치 푸시, 수동 실행에서는 검사와 스캔만 수행합니다. v0.2.0과 v0.2.1은 이 입력을 지원하지 않으므로 [버전별 차이](docs/github.md#differences-from-v020-and-v021)를 확인하세요.
+
+### 비공개 키트를 조직 안에서 공유하기
+
+재사용 워크플로는 [`$/` 참조](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsuses)로 자신과 같은 커밋의 키트를 준비합니다. GitHub.com에서만 동작하며 개인 액세스 토큰(PAT)이나 배포 키가 필요 없습니다. v0.2.0과 v0.2.1은 이 방식을 쓰지 않으므로 다른 저장소에서 호출하려면 키트가 공개되어 있어야 합니다.
+
+키트가 비공개라면 키트 저장소의 **Settings → Actions → General → Access**에서 조직 내 저장소의 접근을 허용합니다. 이 설정은 조직의 다른 비공개 저장소에 적용되므로 모두 신뢰할 수 있을 때만 켜세요. [GitHub 안내](https://docs.github.com/en/actions/how-tos/reuse-automations/share-with-your-organization)에 따르면 호출하는 저장소의 외부 협력자도 키트에 간접적으로 접근하고 실행 로그를 볼 수 있습니다. 공개 저장소는 비공개 키트를 호출할 수 없습니다.
+
+이 설정은 키트에만 적용됩니다. `sources.json`의 구성요소는 인증 없이 가져오므로 공개 저장소에 있어야 합니다.
+
+### 후보를 배포 작업에 넘기기
+
+`templates/caller.yml`의 `handoff` 작업은 후보의 아티팩트 ID 형식만 확인하며 배포하지 않습니다. 배포 작업을 따로 추가한다면 `needs: handoff`를 지정하고 `needs.handoff.outputs.artifact_id`를 사용하세요. 배포 작업에서 ZIP 체크섬과 담당자 승인을 별도로 확인해야 합니다. `candidate_on_tag: false`이면 `handoff`를 건너뜁니다. 자세한 조건은 [후보 전달 안내](docs/github.md#hand-off-a-candidate)에 있습니다.
 
 ### 제품 저장소의 선택 설정
 
@@ -97,7 +114,7 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 
 공개키를 설정하지 않으면 내부 증적은 작업 종료 시 사라집니다. 공개키가 잘못되어 암호화에 실패하면 후보를 업로드하지 않습니다. 암호화된 아티팩트도 저장소 읽기 권한이 있는 사람이 내려받을 수 있습니다. 보관 기한 내에 보호된 저장소로 옮기고 [복원 방법](docs/github.md#evidence-and-approval)을 확인하세요.
 
-외부 저장소에서 호출하는 예시는 공개 GitHub.com 저장소와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 배포자 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
+외부 저장소에서 호출하는 예시는 GitHub.com의 공개 키트 또는 조직 안에서 공유한 비공개 키트와 공개 구성요소용입니다. 비공개 모델 레지스트리, Git LFS 포인터, 미리 빌드되지 않은 소스의 자동 빌드와 배포자 서명 검증은 별도 연동이 필요합니다. 자세한 사항은 [다중 저장소 가이드](docs/multi-repo.md)와 [GitHub 가이드](docs/github.md)에 있습니다.
 
 ## 5. 누가 무엇을 확인하나요?
 
@@ -113,8 +130,8 @@ GitHub Actions의 저장소 변수에 다음 값을 설정합니다.
 
 호스팅 서비스는 이미지 다이제스트, 모델 리비전, 실제 배포 설정을 배포 기록에 함께 남기세요. 외부 API로만 호출하는 모델은 제공자와 모델 식별자, 데이터 전송 조건을 별도 기록합니다. 이 도구는 운영 환경 자동 조회, 모델의 악성 동작 탐지, 법적 적합성 판정을 수행하지 않습니다.
 
-## 6. v0.2.1 검증 범위
+## 6. v0.2.2 검증 방법
 
-Python 3.11, 3.12, 3.13에서 오프라인 테스트 62개가 각각 통과했습니다. 같은 입력으로 단일 저장소와 다중 저장소에서 만든 데모와 릴리스 후보의 ZIP, 공개 SBOM이 각각 일치했습니다. PR·태그 검사 4개와 모니터링 6개 시나리오를 로컬에서 모의 스캐너와 실제 Syft·Grype로 각각 검증했습니다.
+`python3 -m unittest discover -s tests -v`를 실행하세요. 태그 테스트는 임시 Git 저장소에서 실제 릴리스 스크립트와 CLI를 실행합니다. 제품 태그 불일치, 후보 생성 비활성화, 스캔 실패, 잘못된 아티팩트 ID도 검사합니다. 스캐너 응답은 테스트용 데이터를 사용합니다.
 
-GitHub 호스팅 실행기에서의 외부 호출, 권한 및 아티팩트 보관은 실제 제품 저장소에서 확인해야 합니다. [검증 내역과 첫 실행 순서](docs/validation.md)를 참고하세요.
+GitHub에서 처음 연결할 때는 [실행 순서와 기대 결과](docs/validation.md)를 따르세요. 호출 저장소에서 내려받은 ZIP, 체크섬, SBOM을 확인하고 `handoff`에 기록된 ID를 실제 아티팩트 ID와 대조합니다. 테스트용 SBOM 한 건을 등록한 뒤 모니터링 로그에 `Supported releases scanned: 1`이 표시되는지도 확인합니다.

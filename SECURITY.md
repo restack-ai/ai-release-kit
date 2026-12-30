@@ -23,3 +23,8 @@ decisions outside public plans and use public-safe review references. Verify com
 ownership and approval independently. Review updates to component descriptors,
 payloads, kit revision pins and the product policy. See the [multi-repository
 trust boundary](docs/multi-repo.md) before enabling automatic fetches.
+
+Sharing a private kit through GitHub Actions gives other private repositories in
+the organization access to it. Their outside collaborators can gain indirect
+access and view run logs. Enable it only when you trust all of those repositories.
+See [how to share a private kit](docs/github.md#share-a-private-kit).

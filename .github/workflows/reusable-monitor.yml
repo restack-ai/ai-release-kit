@@ -25,22 +25,11 @@ jobs:
     timeout-minutes: 40
     steps:
       # The github context identifies the caller. The job context identifies this kit.
-      - name: Require a resolvable kit workflow on GitHub.com
-        env:
-          KIT_REPO: ${{ job.workflow_repository }}
-          KIT_SHA: ${{ job.workflow_sha }}
-        run: |
-          [[ -n "$KIT_REPO" && "$KIT_SHA" =~ ^[0-9a-f]{40}$ ]] || {
-            echo 'The reusable workflow needs GitHub.com job workflow identity.' >&2
-            exit 1
-          }
-      - name: Check out the kit at the same revision as the reusable workflow
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Stage the kit at the same revision as the reusable workflow
+        uses: $/.github/actions/stage-kit
         with:
           repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: kit
-          persist-credentials: false
+          sha: ${{ job.workflow_sha }}
       - name: Check out the caller independently
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
