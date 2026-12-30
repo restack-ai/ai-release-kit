@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- [Private provenance](docs/provenance.md) adds `attest` and `verify-attestation`. A local key signs an in-toto statement with SLSA v1 provenance for one candidate ZIP. Cosign v3.1.7 runs offline. The signature file stays separate from the distribution.
+- Private receipts record the kit version and build environment. Signing checks the tagged checkout, reviews, scanner files and any source map. Both commands enforce `KIT_APPROVED_SOURCES_SHA256` when supplied. Verification needs the trusted checkout and public key. Review records stay private.
+- [GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) are optional. The new caller grants signing permissions to an isolated job. Check the plan and public log before enabling it. The standard caller stays read-only and produces unsigned candidates.
+- The standard assurance workflow reports the candidate ZIP name and SHA-256 after matching the files to the receipt. An attested publisher must require a successful job, artifact ID and attestation ID. Human release approval remains separate.
+- `verify` and `verify-attestation` can check recorded archives after a policy exception expires. Expired exceptions still block new builds and signatures. A verifier in GitHub Actions can check a clean product tag in a separate checkout.
+- A kit-only CI job runs [real signing tests](docs/validation.md#signing-checks) with disposable keys. The default offline suite needs no Cosign installation.
+- Generated SBOMs identify kit version 0.3.0. Use the original kit and inputs to check older archives. Rebuild candidates with 0.3.0 to use the new receipt format.
+
 ## 0.2.2
 
 - The local caller scans the example on kit tags. Setting `KIT_PROJECT` or `KIT_SOURCES` enables product candidates. The reusable workflow defaults to `candidate_on_tag: true`. Set it to `false` for scans only. Only pushes of lowercase `v*` tags can build candidates.
