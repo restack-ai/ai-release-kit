@@ -56,7 +56,7 @@ Each finding has a scanner `decision` of `block` or `review` and a separate revi
 	  umask 077
 	  set -Ce
 	  mkdir -p private
-	  cat out/week-01/monitor/draft.openvex.json > private/next.openvex.json
+	  cat < out/week-01/monitor/draft.openvex.json > private/next.openvex.json
 	)
 	```
 

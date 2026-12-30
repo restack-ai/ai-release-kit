@@ -8,6 +8,7 @@ import sys
 import tempfile
 import zlib
 from collections import Counter
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import BadZipFile
@@ -468,5 +469,7 @@ if __name__ == "__main__":
         cli()
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, BadZipFile, zlib.error,
             subprocess.SubprocessError) as err:
-        sys.stdout.flush()
+        if sys.stdout is not None:
+            with suppress(OSError, ValueError):
+                sys.stdout.flush()
         sys.exit(f"STOP: {err}")

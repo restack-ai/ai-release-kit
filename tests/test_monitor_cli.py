@@ -271,6 +271,16 @@ class MonitorCliTest(unittest.TestCase):
         self.assertEqual(self.written(evidence), {"report.json", "dashboard.html"})
         self.kit("--out", "retry", "dashboard", evidence)
 
+    def test_review_error_survives_closed_stdout(self):
+        evidence = self.archive({"low": scan(match("Low"))})
+        done = subprocess.run(
+            ["bash", "-c", 'exec "$@" >&-', "bash", sys.executable, "-P", "-B", "-m",
+             "releasekit", "dashboard", evidence, "--vex", "missing.json"],
+            cwd=self.caller, env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 1)
+        self.assertTrue(done.stderr.startswith("STOP: VEX file rejected:"), done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+
     def test_review_notes_remain_readable_in_the_next_draft(self):
         evidence = self.archive({"low": scan(match("Low"), match("Low", "TEST-2"))})
         review = approve(read(evidence / "draft.openvex.json"))
