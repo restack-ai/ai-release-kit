@@ -4,7 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from .core import (DIGEST, SEVERITIES, SOFTWARE, GateError, digest, encode, identity,
@@ -16,11 +16,7 @@ SAFE_FAILURES = {"support digest mismatch", "expected a candidate SBOM", BLOCKED
 
 
 @contextmanager
-def scanner_stderr(tool, dest):
-    if tool != "grype":
-        yield None
-        return
-    path = dest.with_suffix(".stderr")
+def private_stderr(path):
     with tempfile.TemporaryFile() as diagnostic:
         try:
             yield diagnostic
@@ -36,7 +32,7 @@ def scanner_stderr(tool, dest):
                     shutil.copyfileobj(diagnostic, log)
 
 
-def run_json(tool, args, dest):
+def run_json(tool, args, dest, *, private=False):
     prefix = tool.upper()
     binary = os.environ.get("KIT_" + prefix, tool)
     require(not os.environ.get(prefix + "_EXCLUDE"), f"remove {prefix}_EXCLUDE before scanning")
@@ -54,7 +50,7 @@ def run_json(tool, args, dest):
         config = Path(cwd) / "defaults.yaml"
         config.write_text("{}\n", encoding="utf-8")
         env[prefix + "_CONFIG"] = str(config.resolve())
-        with scanner_stderr(tool, dest) as stderr:
+        with private_stderr(dest.with_suffix(".stderr")) if private else nullcontext() as stderr:
             subprocess.run([binary, *args], cwd=cwd, stdout=out, stderr=stderr, check=True, timeout=1200, env=env)
     report = read(dest)
     validate_report(tool, args, report)
@@ -138,8 +134,8 @@ def check_sbom_name(name):
             re.fullmatch(r"[^\s/\\:][^/\\:]*\.cdx\.json", name), "invalid SBOM filename")
 
 
-def scan_sbom(sbom, dest):
-    return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest)
+def scan_sbom(sbom, dest, **options):
+    return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest, **options)
 
 
 def review_identity(component):
@@ -236,7 +232,8 @@ def rescan(path, expected, evidence, threshold):
     require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
             and {"name": "releasekit:mode", "value": "candidate"} in
             bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
-    rows = findings(scan_sbom(path, evidence / (path.name + ".grype.json")), threshold)
+    report = scan_sbom(path, evidence / (path.name + ".grype.json"), private=True)
+    rows = findings(report, threshold)
     check_enrolled(path, expected)
     (evidence / (path.name + ".review.json")).write_bytes(encode(rows))
     require(not any(f["decision"] == "block" for f in rows), BLOCKED)

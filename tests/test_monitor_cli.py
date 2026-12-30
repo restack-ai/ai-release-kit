@@ -137,17 +137,19 @@ class MonitorCliTest(unittest.TestCase):
         self.assertRegex(report["as_of"], r"^[0-9-]{10}T[0-9:]{8}Z$")
         self.assertIn(report["as_of"], (evidence / "dashboard.html").read_text(encoding="utf-8"))
 
-    def test_failed_scan_points_to_private_diagnostics(self):
+    def test_ordinary_scan_preserves_grype_diagnostics(self):
         (self.root / "syft.json").write_bytes(encode(syft()))
         tool = self.root / "syft"
         tool.write_text('#!/bin/sh\ncat "${0%/*}/syft.json"\n')
         tool.chmod(0o700)
-        (self.root / "grype").write_text("#!/bin/sh\necho 'PRIVATE database failure' >&2\nexit 19\n")
-        done = self.kit("--project", ROOT / "examples/linear", "scan", code=1, KIT_SYFT=str(tool))
-        self.assertIn("Grype exited with status 19", done.stderr)
-        self.assertIn("runtime.grype.stderr", done.stderr)
-        log = self.caller / "out/scan/private/runtime.grype.stderr"
-        self.assertEqual(log.read_text(), "PRIVATE database failure\n")
+        (self.root / "grype").write_text("#!/bin/sh\necho 'database update failed' >&2\nexit 19\n")
+        done = subprocess.run([sys.executable, "-P", "-B", "-m", "releasekit", "--project",
+                               ROOT / "examples/linear", "scan"], cwd=self.caller,
+                              env=self.env | {"KIT_SYFT": str(tool)}, capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("database update failed", done.stderr)
+        self.assertFalse((self.caller / "out/scan/private/runtime.grype.stderr").exists())
 
     def test_scan_diagnostics_stay_in_private_evidence(self):
         self.enroll({"ok": scan(), "crash": None, "bad": b'{"PRIVATE":1,"PRIVATE":2}'})

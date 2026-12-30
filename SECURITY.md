@@ -36,7 +36,7 @@ For [private provenance](docs/provenance.md), apply these rules.
 A [VEX file](docs/vex.md) records your decisions about findings in supported releases. A statement cannot hide a finding, change a scan result or approve a release.
 
 - Use monitor evidence and VEX files only from a source you trust. The kit checks their structure and consistency. It does not authenticate the evidence, the author or the decision. Protect the file with repository review rules.
-- Treat monitor evidence, reports, drafts and VEX files as private. Keep any `*.grype.stderr` files from scans with the private evidence. They name vulnerable packages, reviewers and mitigations, and can describe unfixed weaknesses. The standalone `dashboard.html` contains all the report data, so share it as carefully as the evidence.
+- Treat monitor evidence, reports, drafts and VEX files as private. Keep any `*.grype.stderr` files from monitoring with the private evidence. The `scan` and `candidate` commands still send scanner diagnostics to the job log. They name vulnerable packages, reviewers and mitigations, and can describe unfixed weaknesses. The standalone `dashboard.html` contains all the report data, so share it as carefully as the evidence.
 - Use a team name as the `author` if individual reviewers should stay private. Keep personal data, credentials and embargoed details out of the notes.
 - A VEX file committed for [hosted monitoring](docs/github.md#supply-a-reviewed-vex-file) is visible to everyone who can read that repository. In a public repository, it is public.
 - The workflow uploads monitoring reports only as an encrypted artifact, and only if you set `KIT_EVIDENCE_PUBLIC_KEY`. Decrypt and open them on a restricted machine.
