@@ -25,6 +25,8 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 
 The local tests cannot establish GitHub's OIDC identity or issuance of a GitHub attestation. Record those results separately from local signatures and workflow simulations.
 
+In the first private 0.3.0 trial, GitHub ran the kit tests with Cosign, staged the pinned kit in a second repository and returned a candidate and sealed evidence. The downloaded candidate passed offline signing and verification. A manual call through the attested workflow ran both assurance jobs and skipped signing. Native OIDC signing and GitHub attestation issuance remain unverified on a supported plan.
+
 ## Historical results for 0.2.1
 
 These measurements were taken before v0.2.1 was published. Later hosted results and checks for the current tag behavior are [listed separately](#tag-behavior-regression).

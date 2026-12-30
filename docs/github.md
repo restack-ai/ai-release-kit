@@ -90,6 +90,8 @@ To keep release details out of GitHub's signing service, use [private provenance
 
 Test tags in a public repository also leave permanent log entries. Decide who approves this before you add the workflow.
 
+For private repositories on GitHub Free, Pro or Team, keep the standard caller and use [private provenance](provenance.md). An unsupported signing request cannot produce a usable attestation. Since the candidate upload runs first, an unsigned artifact may still be available after a signing failure.
+
 ### Add the attested caller
 
 Pin a kit revision that contains `reusable-attested.yml`. It is available from `v0.3.0`.
@@ -174,6 +176,7 @@ The verification passes only if the reviewed kit commit signed this ZIP on a Git
 
 ## Before enabling public workflows
 
+- In the kit repository, also require `cosign-tests` on pull requests. This job runs on the unconfigured kit. Consumer repositories using the standard caller do not run it.
 - Decide who owns the repository and confirm the right to publish the code, license, notices, example data and model artifacts. This starter uses Apache-2.0 for its original contents. Third-party material retains its own licenses.
 - Keep secrets, private URLs, embargoed details, proprietary assets and restricted datasets outside the repository. Treat Actions logs and uploaded artifacts as public. An ignored directory is only a local convenience.
 - Enable private vulnerability reporting and verify the contact route in [SECURITY.md](../SECURITY.md). Copy [the ownership example](../templates/CODEOWNERS.example) to `.github/CODEOWNERS` after replacing all placeholders with real accounts or teams.

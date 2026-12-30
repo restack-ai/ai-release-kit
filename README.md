@@ -139,6 +139,8 @@ Candidates must be built, signed and verified with the same kit version. For a G
 
 Use the same kit version and Cosign v3.1.7 to verify the ZIP and its signature file against the tagged checkout. A multi-repository verifier also needs the pinned component clones. Fetch them before going offline. You can verify without private evidence. Get the public key through a trusted channel, separate from the download. Take the repository, tag and builder from your release review.
 
+Recipients without access to the source or kit can [verify the signature and ZIP digest with Cosign alone](docs/provenance.md#verify-with-cosign-alone). They must compare the signed claims with their release record separately.
+
 **Publication still requires approval.** A signature shows that the key holder or GitHub workflow signed these claims about this ZIP. A maintainer must still review the scan findings, model and data rights, and approve publication. The kit claims no SLSA level. See [the signing trust limits](SECURITY.md#signing-trust).
 
 ## What is covered

@@ -100,6 +100,24 @@ rm -f -- "${KEYS:?}/signing.key" "$KEYS/signing.pub"
 rmdir -- "$KEYS"
 ```
 
+## Verify with Cosign alone
+
+Recipients without access to the kit or the source repositories can authenticate the ZIP locally. Use a verified Cosign v3.1.7 binary and an independently trusted public key. In a new directory, place the ZIP next to its `.sigstore.json` file. Set the two paths below. This Bash example uses GNU `sha256sum` to handle ZIPs over 128 MiB.
+
+```bash
+ZIP=scalar-predictor-v1.0.0-candidate.zip
+PUBLIC_KEY=/trusted/signing.pub
+ZIP_SHA256=$(sha256sum < "$ZIP")
+cosign trusted-root create --no-default-fulcio --no-default-rekor \
+  --no-default-tsa --no-default-ctfe --out root.json
+cosign verify-blob-attestation --bundle "$ZIP.sigstore.json" --key "$PUBLIC_KEY" \
+  --trusted-root root.json --rekor-threshold=0 --timestamp-threshold=0 \
+  --type https://slsa.dev/provenance/v1 \
+  --digest "${ZIP_SHA256%% *}" --digestAlg sha256
+```
+
+These options apply to the private key-based format only. It has no transparency log or trusted timestamp. Stop on any error. Cosign checks the signature, predicate type and a matching subject digest. It can accept additional subjects. [Read the signed statement](#4-sign-the-candidate) and compare its single filename, digest, repository, tag, commits and builder with your trusted release record. Full reconstruction of the claims and ZIP contents requires `verify-attestation` and the reviewed inputs.
+
 ## Sign a real release
 
 1. Build the candidate from the reviewed tag. Build, sign and verify with the same kit version.
