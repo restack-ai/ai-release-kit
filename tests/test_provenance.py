@@ -360,6 +360,46 @@ class ProvenanceTest(unittest.TestCase):
                                         evidence=evidence)
             self.attest(product)
 
+    def test_scan_reports_must_match_the_private_review(self):
+        product = self.product()
+        for name in ("runtime.syft.json", "runtime.grype.json", "runtime.observed.json"):
+            for change in ("remove", "replace", "link"):
+                with self.subTest(name=name, change=change):
+                    private = self.work / f"{name}-{change}"
+                    shutil.copytree(product.private, private)
+                    path = private / name
+                    path.unlink()
+                    if change == "replace":
+                        path.write_bytes(b"{}")
+                    elif change == "link":
+                        path.symlink_to(product.private / name)
+                    self.assert_refused(name, self.attest, product, "local", PRODUCT,
+                                        "--bundle", private / "reject.json", evidence=private)
+                    self.assertFalse((private / "reject.json").exists())
+        self.attest(product)
+
+    def test_external_plan_pin_applies_to_signing_and_verification(self):
+        product = self.product("multi")
+        with patch.dict(os.environ, KIT_APPROVED_SOURCES_SHA256="f" * 64):
+            self.assert_refused("approved sources", self.attest, product)
+        with patch.dict(os.environ, KIT_APPROVED_SOURCES_SHA256=digest(product.config)):
+            self.attest(product)
+            self.verify(product)
+        with patch.dict(os.environ, KIT_APPROVED_SOURCES_SHA256="f" * 64):
+            self.assert_refused("approved sources", self.verify, product)
+
+    def test_an_updated_review_digest_cannot_clear_a_block(self):
+        for reason, change in (
+                ("incomplete", lambda rows: rows.pop()),
+                ("different component", lambda rows: rows[0].update(id="other")),
+                ("blocking findings", lambda rows: rows[0]["findings"].append({"decision": "block"}))):
+            with self.subTest(reason=reason):
+                product = self.product()
+                reviews = product.private / "reviews.json"
+                edit(reviews, change)
+                edit(product.private / "receipt.json", lambda r: r.update(reviews_sha256=digest(reviews)))
+                self.assert_refused(reason, self.attest, product)
+
     def test_checkout_must_match_the_signed_tag(self):
         def untracked(product):
             (product.root / "notes.txt").write_text("draft")

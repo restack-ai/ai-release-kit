@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 from . import provenance
 from .bundle import build, verify
 from .core import SEVERITIES, digest, encode, identity, load_project, read, require, start_evidence
-from .scanners import discover, monitor, review
+from .scanners import check_reports, discover, monitor, review
 from .sources import assemble, export_component, fetch_sources, repository_slug
 
 
@@ -54,10 +54,19 @@ def pinned_inputs(config, source_map):
             "product inputs changed after assembly")
 
 
+def check_plan_pin(source_map):
+    approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
+    if approved:
+        require(source_map and approved == source_map["sources_sha256"],
+                "expected the approved sources.json digest, check KIT_APPROVED_SOURCES_SHA256")
+    return bool(approved)
+
+
 def attestation(args, config, project, loaded, source_map):
     """Sign or verify the provenance of a candidate from its trusted, tagged checkout."""
     from . import cosign
     manifest, _ = loaded
+    check_plan_pin(source_map)
     repository, builder = repository_slug(args.repository), provenance.parse_builder(args.builder)
     archive = args.archive
     bundle = args.bundle or archive.with_name(archive.name + ".sigstore.json")
@@ -85,6 +94,7 @@ def attestation(args, config, project, loaded, source_map):
     require(not bundle.exists() and not bundle.is_symlink(), f"{bundle} already exists")
     release = inspect()
     run = provenance.check_receipt(release, args.evidence, repository, builder)
+    check_reports(manifest, args.evidence)
     statement = provenance.statement(release, repository, builder, run)
     signed = cosign.sign(archive, statement, args.key, args.public_key)
     require(inspect() == release, "release changed while signing")
@@ -172,11 +182,8 @@ def process(args, project, source_map=None):
             "output cannot be inside the payload")
     if command == "candidate":
         commit = source(config, manifest)
-        approved = os.getenv("KIT_APPROVED_SOURCES_SHA256")
-        if approved:
-            require(source_map and approved == source_map["sources_sha256"],
-                    "expected the approved sources.json digest, check KIT_APPROVED_SOURCES_SHA256")
-        elif source_map:
+        approved = check_plan_pin(source_map)
+        if source_map and not approved:
             warn("No approved sources.json digest supplied. Check review references before release.")
     output.mkdir(parents=True)
     private = output / "private"
@@ -202,7 +209,7 @@ def process(args, project, source_map=None):
         path, checksum = build(staging, project, manifest, command)
         if command == "candidate":
             release = provenance.describe(project, manifest, commit, checksum, source_map)
-            receipt = provenance.make_receipt(release, private, bool(approved))
+            receipt = provenance.make_receipt(release, private, approved)
             (private / "receipt.json").write_bytes(encode(receipt))
         staging.rename(output / "bundle")
     print(output / "bundle" / path.name, checksum)

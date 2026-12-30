@@ -104,13 +104,40 @@ def scan_sbom(sbom, dest):
     return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest)
 
 
+def review_identity(component):
+    return {"id": component["id"], "version": component["version"], "owner": component["owner"],
+            "files_sha256": identity(component)}
+
+
+def check_reports(manifest, evidence):
+    """Check the scanner files referenced by a candidate receipt without running the tools."""
+    rows = read(evidence / "reviews.json")
+    require(isinstance(rows, list) and len(rows) == len(manifest["components"]),
+            "incomplete component reviews")
+    for component, row in zip(manifest["components"], rows):
+        key = component["id"]
+        require(all(row[k] == v for k, v in review_identity(component).items()),
+                f"{key}: review describes a different component")
+        if component["type"] not in SOFTWARE:
+            continue
+        for tool in ("syft", "grype"):
+            report = evidence / f"{key}.{tool}.json"
+            require(report.is_file() and not report.is_symlink() and
+                    digest(report) == row[tool + "_sha256"], f"missing or changed {report.name}")
+        observed = evidence / f"{key}.observed.json"
+        require(observed.is_file() and not observed.is_symlink() and
+                observed.read_bytes() == encode(sorted(component["packages"], key=package_key)),
+                f"missing or changed {observed.name}")
+        require(all(f["decision"] in ("review", "excepted") for f in row["findings"]),
+                f"{key}: unresolved blocking findings")
+
+
 def review(project, manifest, policy, evidence, *, source_map=None):
     start_evidence(evidence, source_map)
     rows = []
     for c in manifest["components"]:
         key = c["id"]
-        item = {"id": key, "version": c["version"], "owner": c["owner"],
-                "files_sha256": identity(c)}
+        item = review_identity(c)
         rows.append(item)
         if c["type"] not in SOFTWARE:
             item["scope"] = "file integrity and metadata only; requires human review"
