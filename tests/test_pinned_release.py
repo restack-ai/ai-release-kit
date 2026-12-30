@@ -180,10 +180,10 @@ class PinnedReleaseTest(unittest.TestCase):
                     self.kit(layout, "candidate", store=False, out="local")
 
     def test_only_the_reviewed_bytes_are_accepted(self):
-        def refused(layout, *commands):
+        def refused(layout, place, *commands):
             for command in commands:
                 with self.subTest(layout=layout, command=command), \
-                     self.assertRaisesRegex(GateError, "pinned weights changed"):
+                     self.assertRaisesRegex(GateError, f"pinned weights changed in the {place}"):
                     self.kit(layout, command, out="refused")
 
         old = WEIGHTS.replace(b"2", b"3")
@@ -191,15 +191,15 @@ class PinnedReleaseTest(unittest.TestCase):
         archives = {layout: self.archive(self.kit(layout, "demo")) for layout in LAYOUTS}
         self.blob.write_bytes(old)
         for layout in LAYOUTS:
-            refused(layout, "check", "demo", "scan", "candidate")
+            refused(layout, "pin store", "check", "demo", "scan", "candidate")
             with self.assertRaisesRegex(GateError, "pinned weights changed"):
                 self.kit(layout, "verify", "--demo", archives[layout])
         self.blob.write_bytes(WEIGHTS)
         self.select(local=old)
         for layout in LAYOUTS:
-            refused(layout, "check", "demo", "scan", "candidate")
+            refused(layout, "payload", "check", "demo", "scan", "candidate")
         manifest = (self.project / "release.json").read_bytes()
-        refused("single", "lock")
+        refused("single", "payload", "lock")
         self.assertEqual((self.project / "release.json").read_bytes(), manifest)
         self.assertFalse((self.work / "refused").exists())
 

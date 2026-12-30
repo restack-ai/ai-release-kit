@@ -110,7 +110,7 @@ An MLflow version can serve different bytes after its artifacts are overwritten.
 | `pins/PIN_SHA256.json` | Registry reference, file path, size, digests and license claim. The name matches the value after `pin-sha256:` in `model.revision`. |
 | `blobs/WEIGHTS_SHA256` | The weight file. The name matches its entry in `files`. |
 
-Commit `release.json`, the card and the notices. Keep the store private because a pin can reveal internal model names and paths. The ZIP contains the weight file. Its SBOM records the pin digest and weight SHA-256. The kit omits registry locations from these generated fields. Check the rest of the public metadata and card for details you do not want to disclose. `candidate` also saves the pin as `private/COMPONENT.pin.json`.
+Commit `release.json`, the card and the notices. With Git available, the kit warns if Git could include pins or weights in a commit. Inspect the staged files yourself. Keep the store private because a pin can reveal internal model names and paths. The ZIP contains the weight file. Its SBOM records the pin digest and weight SHA-256. The kit omits registry locations from these generated fields. Check the rest of the public metadata and card for details you do not want to disclose. `candidate` also saves the pin as `private/COMPONENT.pin.json`.
 
 ## Change the model or its version
 
@@ -135,7 +135,7 @@ python3 -m releasekit --project project --pins STORE fetch-models
 python3 -m releasekit --sources product/sources.json --repos out/repos --pins STORE fetch-models
 ```
 
-`fetch-models` checks every pin before its first request and skips weights that are already stored and intact. Only `pin-model` and `fetch-models` contact a model registry. `check`, `lock`, `demo`, `verify` and `export-component` work offline. `scan` and `candidate` read the store, but Grype may update its database over the network.
+`fetch-models` checks every pin before its first request and skips weights that are already stored and intact. Run `check` afterward. The release uses the payload copy first if present and rejects a changed copy even when the stored blob is intact. Only `pin-model` and `fetch-models` contact a model registry. `check`, `lock`, `demo`, `verify` and `export-component` work offline. `scan` and `candidate` read the store, but Grype may update its database over the network.
 
 In CI, [disable Git line-ending conversion for the store](github.md#supply-registry-pinned-models) before committing it. The reusable workflows read a store from the `model_pins` directory in the caller checkout. They never contact the registry, so include the `blobs/` files there unless the payload already has the weights.
 

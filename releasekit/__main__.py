@@ -14,6 +14,7 @@ from . import provenance
 from .bundle import build, verify
 from .core import (DIGEST, SEVERITIES, digest, encode, exception_expiry, identity, load_project,
                    read, require, start_evidence, validate_manifest)
+from .pins import PREFIX as PIN_PREFIX
 from .pins import check_claim, pin_id, read_pin, weight_format
 from .scanners import check_pin, check_review_evidence, discover, monitor, review
 from .sources import (assemble, committed_project, export_component, fetch_sources,
@@ -22,11 +23,16 @@ from .sources import (assemble, committed_project, export_component, fetch_sourc
 SECRETS = {"COSIGN_PASSWORD", "HF_TOKEN", "MLFLOW_TRACKING_TOKEN"}
 
 
-def git(directory, *args):
+def git_environment():
     # Git can start configured helpers, so keep the kit's secrets out of its environment.
     env = {key: value for key, value in os.environ.items() if key not in SECRETS}
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    return subprocess.check_output(["git", "-C", str(directory), *args], env=env, text=True).strip()
+    return env
+
+
+def git(directory, *args):
+    return subprocess.check_output(["git", "-C", str(directory), *args],
+                                   env=git_environment(), text=True).strip()
 
 
 def warn(message):
@@ -283,6 +289,20 @@ def declared_components(args):
     return validate_manifest(manifest, policy, allow_expired=True)
 
 
+def warn_if_committable(store, files):
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(store), "-c", "core.fsmonitor=false", "check-ignore", "--stdin"],
+            input="".join(path + "\n" for path in files), text=True,
+            env=git_environment() | {"GIT_NO_LAZY_FETCH": "1"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode in (0, 1) and set(result.stdout.splitlines()) != files:
+        warn("This Git checkout can include private pins or weights in a commit. "
+             "Only commit the store if all repository readers may see both.")
+
+
 def propose_pin(args):
     require(args.pins, "choose a private store with --pins or KIT_PINS")
     require(not args.sources, "pin a model in its own single project")
@@ -294,6 +314,8 @@ def propose_pin(args):
     from .registry import pin_model
     pin, revision = pin_model(args.project, component["id"], args.reference, args.file, args.pins,
                               sha256=args.sha256, auth=args.auth)
+    warn_if_committable(args.pins, {f"pins/{revision.removeprefix(PIN_PREFIX)}.json",
+                                     "blobs/" + pin["sha256"]})
     print(component["id"], revision)
     print("Weights", pin["size"], "bytes, SHA-256", pin["sha256"])
     if pin["digest_basis"] == "first-download":
@@ -315,13 +337,18 @@ def restore_models(args):
                 "keep the pin store outside the payload")
     models = [c for c in components.values() if pin_id(c)]
     require(models, "no registry-pinned model in the selected project")
+    files = set()
     for c in models:
-        read_pin(args.pins / "pins" / (pin_id(c) + ".json"), c)
+        name = f"pins/{pin_id(c)}.json"
+        pin, _ = read_pin(args.pins / name, c)
+        files.update((name, "blobs/" + pin["sha256"]))
+    warn_if_committable(args.pins, files)
     from .registry import fetch_model
     for c in models:
         restored = fetch_model(c, args.pins, auth=args.auth)
         print(c["id"], "restored and verified" if restored else "already present and verified")
-    print("Weights match their pins. This is not a release approval.")
+    print("Stored weights match their pins. Run check to validate the payload. "
+          "This is not a release approval.")
 
 
 def cli(argv=None):

@@ -137,9 +137,10 @@ def inventory_at(folder, component, pins=None):
         return result
     key, card = component["id"], component["model"].get("card")
     name, value = _pinned_weights(component)
+    place = "payload" if name in result else "pin store"
     if name not in result:
         result[name] = digest(weight_path(folder, component, pins))
-    require(result[name] == value, f"{key}: pinned weights changed: {name}")
+    require(result[name] == value, f"{key}: pinned weights changed in the {place}: {name}")
     require({name, card} <= result.keys() <= {name, card, "LICENSE", "NOTICE"},
             f"{key}: a pinned model needs its card and allows only LICENSE and NOTICE beside it")
     return {path: result[path] for path in sorted(result, key=PurePosixPath)}

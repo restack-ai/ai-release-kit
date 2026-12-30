@@ -112,6 +112,19 @@ class PinModelTest(Commands):
                 self.assertEqual("no usable license" in err, license_warning)
                 self.assertIn("PENDING REVIEW", out)
 
+    @unittest.skipUnless(shutil.which("git"), "Git required")
+    def test_warns_when_git_would_add_pins_or_blobs(self):
+        self.assertNotIn("Git checkout", self.propose()[1])
+        git(self.work, "init", "--quiet")
+        for rules, warn in (("", True), ("/store/", False), ("store/pins/", True),
+                            ("store/blobs/", True), ("store/pins/*.json\nstore/blobs/*", False)):
+            with self.subTest(rules=rules):
+                (self.work / ".gitignore").write_text(rules + "\n")
+                _, err = self.propose()
+                self.assertEqual("Git checkout" in err, warn)
+                self.assertNotIn(str(self.store), err)
+                self.assertNotIn("private-forecaster", err)
+
     def test_registry_refusal_reports_no_pin(self):
         self.pin_model.side_effect = GateError("registry refused")
         with self.assertRaisesRegex(GateError, "registry refused"):
@@ -158,6 +171,14 @@ class FetchSingleTest(Commands):
         self.assertIn("model restored and verified", out)
         self.assertIn("not a release approval", out)
         self.assertEqual(err, "")
+
+    @unittest.skipUnless(shutil.which("git"), "Git required")
+    def test_restore_warns_about_committable_weights_and_limits_its_claim(self):
+        git(self.work, "init", "--quiet")
+        out, err = self.run_cli("fetch-models")
+        self.assertIn("Git checkout", err)
+        self.assertIn("Run check", out)
+        self.assertNotIn(str(self.store), err)
 
     def test_present_weights_and_auth(self):
         self.fetch_model.return_value = False
