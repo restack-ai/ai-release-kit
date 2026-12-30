@@ -8,7 +8,7 @@ from .core import (DIGEST, FORMATS, GateError, digest, exact, files_under, label
 
 PREFIX = "pin-sha256:"
 MAX_PIN_BYTES = 64 * 1024
-FIELDS = "nonce ref origin_sha256 source_id path weights size sha256 license digest_basis"
+FIELDS = "nonce ref origin_sha256 tracking_sha256 source_id path weights size sha256 license digest_basis"
 HUB_NAME = r"[A-Za-z0-9_][A-Za-z0-9._-]{0,95}"
 HUB_REPO = rf"{HUB_NAME}/{HUB_NAME}"
 HUB_REF = rf"hf://{HUB_REPO}@[0-9a-f]{{40}}"
@@ -72,6 +72,8 @@ def validate_pin(pin, component=None):
     mlflow = re.fullmatch(MLFLOW_REF, pin["ref"])
     if mlflow:
         label(mlflow[1], "MLflow model name")
+    require(_matches(DIGEST, pin["tracking_sha256"]) if mlflow else pin["tracking_sha256"] is None,
+            "invalid registry pin tracking_sha256")
     unsupported = "registry" if mlflow else "first-download"
     require(pin["digest_basis"] != unsupported, "inconsistent registry digest basis")
     require(pin["source_id"] is None or mlflow and _matches(SOURCE_ID, pin["source_id"]),

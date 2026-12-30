@@ -163,6 +163,12 @@ class RegistryHttpTest(unittest.TestCase):
             blob = store / "blobs" / pin["sha256"]
             blob.unlink()
             component = json.loads((project / "release.json").read_bytes())["components"][1]
+            before = self.seen.copy()
+            with patch.dict(os.environ, {"MLFLOW_TRACKING_URI": "https://other.test",
+                                         "MLFLOW_TRACKING_TOKEN": "synthetic"}):
+                with self.assertRaisesRegex(GateError, "tracking server differs"):
+                    fetch_model(component, store, auth=True)
+                self.assertEqual(self.seen, before)
             self.assertTrue(fetch_model(component, store))
             self.assertEqual(blob.read_bytes(), body)
         self.assertEqual([p for _, p, _ in self.seen if p.startswith(listing + "?")],

@@ -55,8 +55,9 @@ def _transfer(snapshot, path, target, token, size, sha256):
     require(size in (None, result[0]) and sha256 in (None, result[1]),
             "registry bytes differ from the expected size or SHA-256")
     # A deleted and recreated MLflow version can reuse its number. A Hub commit cannot change.
-    require(hub or resolve(snapshot.ref, [path], token) == snapshot,
-            "model version changed during the download")
+    if not hub:
+        current = resolve(snapshot.ref, [path], token, expected_tracking=snapshot.tracking_sha256)
+        require(current == snapshot, "model version changed during the download")
     return result
 
 
@@ -103,7 +104,8 @@ def pin_model(project, component_id, reference, remote_path, store, *, sha256=No
         component["files"] = files | {weights: value}
         pin = validate_pin({
             "nonce": secrets.token_hex(32), "ref": snapshot.ref, "source_id": snapshot.source_id,
-            "origin_sha256": snapshot.origin_sha256, "license": snapshot.license,
+            "origin_sha256": snapshot.origin_sha256, "tracking_sha256": snapshot.tracking_sha256,
+            "license": snapshot.license,
             "path": remote_path, "weights": weights, "size": size, "sha256": value,
             "digest_basis": "reviewer" if sha256 else provider}, component)
         _publish(staged, blobs / value)
@@ -139,7 +141,7 @@ def fetch_model(component, store, *, auth=False):
         return False
 
     token = _token(pin["ref"], auth)
-    snapshot = resolve(pin["ref"], [path], token)
+    snapshot = resolve(pin["ref"], [path], token, expected_tracking=pin["tracking_sha256"])
     for field in ("ref", "origin_sha256", "source_id"):
         require(getattr(snapshot, field) == pin[field], f"{name}: registry {field} differs from the pin")
     require((snapshot.license or "").casefold() == (pin["license"] or "").casefold(),

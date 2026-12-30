@@ -29,7 +29,7 @@ def snapshot(ref, data, **changes):
     file = RemoteFile("https://registry.invalid/" + ref, len(data) if hub else None,
                       sha(data) if hub else None)
     fields = {"origin_sha256": sha(ref.encode()), "license": "apache-2.0",
-              "source_id": None if hub else RUN}
+              "source_id": None if hub else RUN, "tracking_sha256": None if hub else "d" * 64}
     return Snapshot(ref=ref, files={FILE: file}, **fields | changes)
 
 
@@ -46,7 +46,7 @@ class Registry:
         found, data = self.versions[name]
         self.versions[name] = found._replace(**changes), data
 
-    def resolve(self, ref, paths, token=None):
+    def resolve(self, ref, paths, token=None, *, expected_tracking=None):
         self.log.append(("resolve", ref, token))
         found = self.versions[self.names.get(ref, ref)][0]
         return found._replace(files={path: found.files[path] for path in paths})
@@ -124,6 +124,7 @@ class RegistryTest(unittest.TestCase):
         self.assertRegex(pin.pop("nonce"), "^[0-9a-f]{64}$")
         self.assertEqual(pin, {
             "ref": HUB, "origin_sha256": sha(HUB.encode()), "source_id": None, "path": FILE,
+            "tracking_sha256": None,
             "weights": "weights.onnx", "size": len(OLD), "sha256": sha(OLD),
             "license": "apache-2.0", "digest_basis": "registry"})
         model = expected["components"][1]

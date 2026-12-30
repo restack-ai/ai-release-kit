@@ -27,7 +27,7 @@ class PinTest(unittest.TestCase):
         self.data = self.weights.read_bytes()
         self.blob_id = sha(self.data)
         self.pin = {"nonce": "a" * 64, "ref": "models:/risk score/12", "origin_sha256": "b" * 64,
-                    "source_id": RUN, "path": "export/model.json", "weights": "weights.json",
+                    "tracking_sha256": "c" * 64, "source_id": RUN, "path": "export/model.json", "weights": "weights.json",
                     "size": len(self.data), "sha256": self.blob_id, "license": "apache-2.0",
                     "digest_basis": "first-download"}
         self.pins = self.root / "store"
@@ -67,7 +67,7 @@ class PinTest(unittest.TestCase):
         self.assertIs(validate_pin(self.pin, self.model), self.pin)
         hub = "hf://example-org/Tiny.Model_1@" + "c" * 40
         for change in ({"source_id": None}, {"source_id": "m-" + RUN}, {"license": None},
-                       {"ref": hub, "source_id": None, "digest_basis": "registry"},
+                       {"ref": hub, "tracking_sha256": None, "source_id": None, "digest_basis": "registry"},
                        {"digest_basis": "reviewer"}):
             with self.subTest(change=change):
                 validate_pin({**self.pin, **change}, self.model)
@@ -77,6 +77,7 @@ class PinTest(unittest.TestCase):
         cases = {
             "nonce": [None, "", "a" * 63, "A" * 64, "a" * 64 + "\n"],
             "origin_sha256": [None, "b" * 65],
+            "tracking_sha256": [None, "a" * 63, 1, "A" * 64],
             "sha256": [1, "sha256:" + "a" * 64],
             "ref": [None, "hf://owner/name", "hf://owner/name@main", "hf://owner/name@" + commit.upper(),
                     "hf://name@" + commit, "hf://a/b/c@" + commit, f"hf://owner/name@{commit}?x=1",

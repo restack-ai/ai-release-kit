@@ -133,6 +133,15 @@ class RegistryTest(unittest.TestCase):
         self.replies = {url: reply for url, reply in self.replies.items() if "alias" not in url}
         self.assertEqual(resolve(found.ref, [WEIGHTS]), found)
 
+    def test_mlflow_rejects_a_changed_tracking_server_before_sending_metadata(self):
+        found = self.mlflow("@candidate")
+        self.calls.clear()
+        for server in ("https://other.test", "https://mlflow.test:8444"):
+            with self.subTest(server=server), patch.dict(os.environ, {"MLFLOW_TRACKING_URI": server}):
+                with self.assertRaisesRegex(GateError, "tracking server differs"):
+                    resolve(found.ref, [WEIGHTS], "synthetic", expected_tracking=found.tracking_sha256)
+                self.assertEqual(self.calls, [])
+
     def test_mlflow_logged_model_needs_no_run(self):
         location = f"mlflow-artifacts:/1/models/{MODEL_ID}/artifacts"
         found = self.mlflow(source="models:/" + MODEL_ID, run_id="", location=location)

@@ -95,6 +95,8 @@ Read `ref` in the new pin. It has the form `hf://OWNER/MODEL@` followed by 40 he
 | `registry` | Hugging Face, no `--sha256` | The bytes match the SHA-256 that the Hub lists for a large file, or the Git blob ID (SHA-1) of a regular file. Both values come from the same place as the file. |
 | `first-download` | MLflow, no `--sha256` | Nothing vouches for the bytes. The kit warns and trusts this download. Confirm the SHA-256 before you commit. |
 
+An MLflow pin includes a SHA-256 of the tracking server address. A restore checks that value before contacting the server, including before sending credentials. Use the same scheme, host and port as the original pin. A complete store needs no server settings.
+
 An MLflow version can serve different bytes after its artifacts are overwritten. Later fetches must match the pinned SHA-256 in every case.
 
 ## Settings and stored files
@@ -102,7 +104,7 @@ An MLflow version can serve different bytes after its artifacts are overwritten.
 | Setting | Use |
 | --- | --- |
 | `--pins DIR` or `KIT_PINS` | Private store. Put the option before the command name. Use a private directory on a filesystem with hard link support. Keep it outside the payload, component clones and any public repository. |
-| `MLFLOW_TRACKING_URI` | `https://HOST[:PORT]` or `http://127.0.0.1:PORT`, without a path or credentials |
+| `MLFLOW_TRACKING_URI` | `https://HOST[:PORT]` or `http://127.0.0.1:PORT`, without a path or credentials. Confirm the address before the first authenticated request. |
 | `--auth` | Requires HTTPS. Sends `HF_TOKEN` to Hugging Face or `MLFLOW_TRACKING_TOKEN` to MLflow as a bearer token. Put it after the command name. Without it, the kit ignores both variables. |
 
 | File in the store | Contents |

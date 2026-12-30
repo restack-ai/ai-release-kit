@@ -28,6 +28,7 @@ class Snapshot(NamedTuple):
     license: str | None
     files: dict[str, RemoteFile]
     source_id: str | None = None
+    tracking_sha256: str | None = None
 
 
 def _field(obj, name, kind):
@@ -101,8 +102,10 @@ def mlflow_file_size(url, token):
     return size
 
 
-def _mlflow(name, version, alias, paths, token):
+def _mlflow(name, version, alias, paths, token, expected_tracking):
     tracking = _tracking()
+    server = sha(tracking.encode())
+    require(expected_tracking in (None, server), "MLflow tracking server differs from the pin")
 
     def call(method, **query):
         return metadata(f"{tracking}/api/2.0/mlflow/{method}?{urlencode(query)}", token)
@@ -140,10 +143,11 @@ def _mlflow(name, version, alias, paths, token):
     base = f"{tracking}/api/2.0/mlflow-artifacts/artifacts/"
     files = {path: RemoteFile(base + quote(f"{root}/{path}")) for path in paths}
     return Snapshot(f"models:/{name}/{version}", sha(encode(origin)),
-                    _license(claims[0] if len(claims) == 1 else None), files, source_run or model_id or run_id)
+                    _license(claims[0] if len(claims) == 1 else None), files,
+                    source_run or model_id or run_id, server)
 
 
-def resolve(ref, paths, token=None):
+def resolve(ref, paths, token=None, *, expected_tracking=None):
     require(isinstance(paths, list) and paths, "name at least one model file")
     for path in paths:
         safe_path(path)
@@ -152,5 +156,5 @@ def resolve(ref, paths, token=None):
         return _huggingface(*match.groups(), paths, token)
     if match := _matches(MLFLOW_REF, ref):
         label(match[1], "MLflow model name")
-        return _mlflow(*match.groups(), paths, token)
+        return _mlflow(*match.groups(), paths, token, expected_tracking)
     raise GateError("use hf://OWNER/MODEL@REVISION, models:/NAME/VERSION or models:/NAME@ALIAS")

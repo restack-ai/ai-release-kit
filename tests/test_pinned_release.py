@@ -26,7 +26,7 @@ from tools.example_repos import commit, create, git
 LAYOUTS = ("single", "multi")
 WEIGHTS = (EXAMPLE / "payload/model/weights.json").read_bytes()
 PIN = {"nonce": "a1" * 32, "ref": "models:/private-scorer/7", "origin_sha256": "b2" * 32,
-       "source_id": "m-" + "c3" * 16, "path": "export/scorer.json", "weights": "weights.json",
+       "tracking_sha256": "d4" * 32, "source_id": "m-" + "c3" * 16, "path": "export/scorer.json", "weights": "weights.json",
        "size": len(WEIGHTS), "sha256": sha(WEIGHTS), "license": "apache-2.0", "digest_basis": "reviewer"}
 UNCHECKED = "Private registry pins were not checked"
 NO_NETWORK = """

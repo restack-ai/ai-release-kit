@@ -21,7 +21,7 @@ WEIGHTS = EXAMPLE / "payload/model/weights.json"
 
 def make_pin(**changes):
     return {"nonce": "a" * 64, "ref": "models:/private-forecaster/7", "origin_sha256": "b" * 64,
-            "source_id": "c" * 32, "path": "exports/internal.json", "weights": "weights.json",
+            "tracking_sha256": "d" * 64, "source_id": "c" * 32, "path": "exports/internal.json", "weights": "weights.json",
             "size": WEIGHTS.stat().st_size, "sha256": digest(WEIGHTS), "license": "apache-2.0",
             "digest_basis": "reviewer", **changes}
 
