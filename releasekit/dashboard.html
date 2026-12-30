@@ -165,6 +165,8 @@ tbody th { font-weight: 550; }
   .bar-row, .bar-row.dated { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 12px; padding: 5px 0; }
   .bar { grid-area: 2 / 1 / auto / -1; }
   .bar-row > .alarm { grid-column: 2 / -1; }
+  .compare th:last-child { width: 39%; }
+  .compare td:last-child, .compare th:last-child { padding-right: 0; }
   dl { grid-template-columns: 112px minmax(0, 1fr); }
 }
 @media print {
@@ -234,7 +236,9 @@ const CHART_ROWS = { unchecked: 5, checked: 10 };
 const DECISIONS = new Map([["block", "Blocking"], ["review", "Below threshold"]]);
 const STATUSES = new Map([
   ["affected", ["Affected", "A reviewer says this release is affected."]],
-  ["unreviewed", ["Not reviewed", "Nobody has recorded a review of this finding."]],
+  ["unreviewed", vex.state === "rejected" ?
+    ["Review unavailable", "The VEX document was rejected. Any review of this finding could not be applied."] :
+    ["Not reviewed", "This report has no matching review for this finding."]],
   ["stale", ["Review out of date", "The recorded review no longer applies."]],
   ["under_investigation", ["Under investigation", "A reviewer is still investigating."]],
   ["not_affected", ["Not affected", "A reviewer says this release is not affected. The scanner still reports the match."]],
@@ -354,8 +358,9 @@ function goToFindings() {
 
 function filterButton(className, values, attrs, ...children) {
   const toggle = () => {
-    filterBy(isExactly(values, wanted()) ? {} : values);
-    if ($("findings").getBoundingClientRect().top > innerHeight - 200) goToFindings();
+    const clear = isExactly(values, wanted());
+    filterBy(clear ? {} : values);
+    if (!clear && $("findings").getBoundingClientRect().top > innerHeight - 200) goToFindings();
   };
   const node = el("button", { type: "button", class: className, click: toggle, ...attrs }, children);
   chartButtons.push({ node, values });
@@ -479,6 +484,7 @@ const releaseFacts = release => [
 ];
 
 function nextStep(f) {
+  if (vex.state === "rejected") return "Correct the VEX document and replay this scan to see the review status.";
   const fix = f.fix_versions.length ?
     `Grype lists a fix in ${f.fix_versions.join(", ")}. Test the upgrade, then publish and enroll a corrected release.` :
     "Grype lists no fixed version. Assess the exposure, then remove, replace or mitigate the package.";
@@ -515,20 +521,27 @@ function reviewNote(f) {
 
 function comparison(f) {
   const matches = byAdvisory.get(f.id);
-  const others = releases.filter(release => !matches.some(match => match.release === release));
+  const packages = new Map();
+  for (const match of matches) {
+    const key = JSON.stringify([match.releaseKey, match.purl]);
+    if (!packages.has(key)) packages.set(key, []);
+    packages.get(key).push(match);
+  }
+  const matchedReleases = new Set(matches.map(match => match.release));
+  const others = releases.filter(release => !matchedReleases.has(release));
   const names = (label, group) => group.length ? el("tr", null, el("th", { scope: "row" }, label),
     el("td", { colspan: "2" }, group.map(releaseName).join(", "))) : null;
-  const rows = [...new Set(matches.map(match => match.release))].map(release => {
-    const own = matches.filter(match => match.release === release);
+  const rows = [...packages.values()].map(own => {
+    const { release, purl, status } = own[0];
     return el("tr", null,
       el("th", { scope: "row" }, releaseName(release),
         release === f.release ? el("span", { class: "small muted" }, " (this release)") : null),
-      el("td", null, shorten(own.map(match => `${match.name} ${match.version}`)),
+      el("td", null, el("code", null, purl),
         el("div", { class: "small muted" }, `${plural(own.length, "finding")}, ${countBy(own, "decision", "block")} blocking`)),
-      el("td", null, [...new Set(own.map(match => match.status))].map(status => el("div", null, statusTag(status)))));
+      el("td", null, statusTag(status)));
   });
   const show = () => {
-    filterBy({ search: `"${f.id}"` });
+    filterBy({ search: `advisory:"${f.id}"` });
     goToFindings();
   };
   return el("div", { class: "compare" },
@@ -543,11 +556,13 @@ function comparison(f) {
 }
 
 function detail(f) {
+  const repeated = byAdvisory.get(f.id).filter(m => m.release === f.release && m.purl === f.purl).length;
   return el("div", { class: "detail" },
     el("div", { class: "story" },
       el("div", null, el("h4", null, "Next step"), el("p", null, nextStep(f))),
       el("div", null, el("h4", null, f.decision === "block" ? "Why it blocks" : "Why it does not block"),
         el("p", null, decisionReason(f))),
+      repeated > 1 ? el("p", null, `Grype matched this advisory and package ${repeated} times in this release. One review covers all of them.`) : null,
       reviewNote(f)),
     facts([
       ["Package URL", el("code", null, f.purl || "Not reported")],
@@ -577,6 +592,8 @@ const groups = [...DECISIONS].map(([decision, label]) => {
 });
 
 function searcher(query) {
+  const advisory = /^advisory:"(.+)"$/.exec(query.trim());
+  if (advisory) return f => f.id === advisory[1];
   const text = query.trim().toLowerCase();
   if (/^".+"$/.test(text)) return f => f.exact.includes(text.slice(1, -1));
   const words = text.split(/\s+/);
