@@ -4,14 +4,19 @@
 
 **Use this repository directly.** [The local caller](../.github/workflows/assurance.yml) invokes [the reusable workflow](../.github/workflows/reusable-assurance.yml) from the same commit. It runs the bundled example until you set the repository variable `KIT_PROJECT` to your own project directory. For a release assembled from public repositories, set `KIT_SOURCES` to the path of the reviewed sources file, such as `product/sources.json`. This takes precedence over `KIT_PROJECT`.
 
+With neither variable configured, a `v*` tag marks a version of the kit. The local caller runs the checks and scans the bundled example, with no product candidate or upload. Setting either variable opts this caller into product tag gating. A `v*` tag must then match the product version in the manifest exactly before a candidate is built.
+
+The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` input. Rerunning a workflow for either tag uses the old workflow. To set the input, pin a reviewed kit revision whose reusable workflow declares it.
+
 **Use a central kit from another public project.** Host the reviewed kit in a public GitHub.com repository. Copy [the caller template](../templates/caller.yml) into the consumer repository as `.github/workflows/assurance.yml`. Replace `YOUR-ORG/ai-release-kit` with the host repository and `REPLACE_WITH_REVIEWED_COMMIT_SHA` with the verified 40-character commit SHA from that repository. Set the inputs in the caller file, check the default branch filter, and submit a test pull request. No kit source files, deployment secrets or personal access tokens are needed in the consumer.
 
 | Caller setting | Meaning |
 | --- | --- |
 | `with.project` | Project path relative to the caller checkout. The reusable workflow defaults to `project`. |
 | `with.sources` | Optional path to a [multi-repository release definition](multi-repo.md) in the caller checkout. A nonempty value selects this mode, with the product policy beside that file. |
+| `with.candidate_on_tag` | Assurance only. Optional boolean, default `true`. Existing consumers that omit it keep building candidates on `v*` tag pushes. With `false`, tag pushes still run the checks and scan, and `artifact_id` is empty. |
 | `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
-| `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push. Empty for other events. Use only from a downstream job that declares `needs: assurance`. |
+| `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push with `candidate_on_tag` enabled. Empty in all other runs. Use only from a downstream job that declares `needs: assurance`. |
 
 Pass the settings as workflow inputs. The caller's workflow-level environment variables do not propagate to reusable workflows. A nonempty, literal `sources` input keeps a missing variable from silently selecting the single-project example. Prefer this in production. The `uses` reference must be a literal. Check both repositories’ Actions settings for access to the referenced workflows and Actions. The caller's repository token grants read-only contents access. The shared kit must be publicly readable for the cross-repository checkout in this example.
 
@@ -40,8 +45,11 @@ See GitHub's [job context and workflow identity](https://docs.github.com/en/acti
 | Event | What runs | What users can download |
 | --- | --- | --- |
 | Pull request, push to main, or manual assurance run | Offline tests, manifest checks, demo verification, CycloneDX schema validation and live package scan | No workflow artifact |
-| Push of a matching `v*` tag | Offline checks, live scans, tag and commit checks, candidate verification and schema validation | Candidate ZIP, checksum and public SBOM for seven days. Optional encrypted evidence uses the repository retention period. |
+| Push of a `v*` tag with candidates disabled, including this repository with neither variable set | The same checks and live package scan | No workflow artifact |
+| Push of a `v*` tag matching the product version, with candidates enabled | Offline checks, live scans, tag and commit checks, candidate verification and schema validation | Candidate ZIP, checksum and public SBOM for seven days. Optional encrypted evidence uses the repository retention period. |
 | Monday at 04:17 UTC or manual monitoring | Grype scan of enrolled public SBOMs | Optional encrypted monitoring reports |
+
+Pull request, branch and manual runs never create candidates, whatever the value of `candidate_on_tag`.
 
 A candidate can be downloaded by users who have access to the workflow run. Only use this workflow with material cleared for that audience. For embargoed releases, build and store candidates in a separate private environment. Uploading an artifact does not create a GitHub Release.
 
@@ -85,7 +93,7 @@ The hosted runner discards local reports when the job ends. To keep an encrypted
 
 1. On a trusted reviewer machine, verify the encryption key fingerprint. Run `gpg --armor --export "$FINGERPRINT"` to export one public key. Keep the private key off the runner.
 2. Set the caller repository variable `KIT_EVIDENCE_PUBLIC_KEY` to the entire armored public key, including the header and footer. Restrict who can change this variable and the caller workflow.
-3. Run a test tag or monitoring job. Download the separate `sealed-candidate-*` or `sealed-monitor-*` artifact. Unzip it in a restricted directory.
+3. Run a test tag with candidates enabled or a monitoring job. Download the separate `sealed-candidate-*` or `sealed-monitor-*` artifact. Unzip it in a restricted directory.
 4. Recover and inspect the archive on the reviewer machine. Check the receipt's `zip_sha256` against the distribution ZIP.
 
 ```bash
@@ -94,7 +102,7 @@ gpg --output evidence.tar --decrypt evidence.tar.gpg
 tar -tf evidence.tar
 ```
 
-Only `evidence.tar.gpg` enters the sealed artifact. The workflows also attempt to seal partial reports after a failed tag scan or monitoring check. An absent key emits a warning when records exist. Encryption or upload failure blocks the candidate upload. Pull requests, branch pushes and manual assurance runs do not export evidence.
+Only `evidence.tar.gpg` enters the sealed artifact. The workflows also attempt to seal partial reports after a failed candidate scan or monitoring check. An absent key emits a warning when records exist. Encryption or upload failure blocks the candidate upload. Pull requests, branch pushes, manual assurance runs and tag pushes with candidates disabled do not export evidence.
 
 [Users with repository read access can download workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). Use this option only when those users may receive ciphertext. Copy the archive to approved storage before the repository's artifact retention period expires. Encryption protects the reports in storage. Verify the publisher and the approver separately.
 

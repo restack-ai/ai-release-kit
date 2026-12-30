@@ -11,9 +11,13 @@ on:
         description: Multi-repository sources file in the caller, supersedes project
         type: string
         default: ''
+      candidate_on_tag:
+        description: Build and upload a product candidate on v* tag pushes. Set to false to scan only.
+        type: boolean
+        default: true
     outputs:
       artifact_id:
-        description: Candidate artifact ID on a successful version tag push
+        description: Candidate artifact ID on a successful product tag push. Empty for scans.
         value: ${{ jobs.scan.outputs.artifact_id }}
 
 permissions:
@@ -99,6 +103,8 @@ jobs:
     timeout-minutes: 40
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      KIT_CANDIDATE_ON_TAG: ${{ inputs.candidate_on_tag }}
     steps:
       - *identity
       - *kit
@@ -116,7 +122,17 @@ jobs:
         env: *settings
         run: |
           export KIT_SYFT="$RUNNER_TEMP/scanners/syft" KIT_GRYPE="$RUNNER_TEMP/scanners/grype"
+          candidate=false
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "$KIT_CANDIDATE_ON_TAG" == true ]]; then
+              candidate=true
+            else
+              echo '::notice::Product candidates are disabled for this v* tag. Only the checks and scan run.'
+            fi
+          fi
+          # Written first so a failed candidate still seals its partial evidence.
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          if [[ "$candidate" == true ]]; then
             python -P -m releasekit --out "$RUNNER_TEMP/result" candidate
             python -P -m releasekit verify "$RUNNER_TEMP/result/candidate/bundle/"*.zip
           else
@@ -124,7 +140,7 @@ jobs:
           fi
       - name: Encrypt private tag evidence for the review team
         id: seal
-        if: ${{ !cancelled() && steps.gate.outcome != 'skipped' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !cancelled() && steps.gate.outputs.candidate == 'true' }}
         working-directory: kit
         env:
           KIT_EVIDENCE_PUBLIC_KEY: ${{ vars.KIT_EVIDENCE_PUBLIC_KEY }}
@@ -137,14 +153,14 @@ jobs:
           path: ${{ runner.temp }}/evidence.tar.gpg
           if-no-files-found: error
       - name: Validate the candidate SBOM
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: steps.gate.outputs.candidate == 'true'
         working-directory: kit
         run: |
           python -I -m pip install --only-binary=:all: --require-hashes -r tools/requirements.txt
           python -I tools/validate_bom.py "$RUNNER_TEMP/result/candidate/bundle/sbom.cdx.json"
       - name: Stage only the reviewed distribution files
         id: upload
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: steps.gate.outputs.candidate == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: candidate-${{ github.run_id }}-${{ github.run_attempt }}

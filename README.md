@@ -75,6 +75,8 @@ The diagram includes human decisions. Automation checks file integrity, declared
 4. Run `scan` locally and on pull requests. Configure private reporting, protected tags and reviewers before opening the repository. Use the [GitHub checklist](docs/github.md).
 5. Tag the reviewed commit. Verify the candidate, obtain approval, then publish through your chosen channel. Add each supported public SBOM to the [monitoring index](supported/README.md).
 
+In this repository, `v*` tags mark kit versions until you set the GitHub variable `KIT_PROJECT` or `KIT_SOURCES`. Those tag runs check the kit and scan the bundled example, with no product candidate or upload. Setting either variable enables candidates and requires each `v*` tag to match the product version exactly. See [caller settings](docs/github.md#choose-a-caller) for the reusable workflow's `candidate_on_tag` input.
+
 | Stage | Command after `python3 -m releasekit` | Result |
 | --- | --- | --- |
 | Inspect a new build | `inventory project/payload/runtime` | Proposed packages and raw Syft JSON |

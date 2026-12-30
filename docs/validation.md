@@ -1,5 +1,7 @@
 # Validation for 0.2.1
 
+The measurements in this first section were taken before v0.2.1 was published. Later hosted results and checks for the current tag behavior are [listed separately](#tag-behavior-regression).
+
 The Linux runs used Python 3.11.13, 3.12.13 and 3.13.15 with Git 2.43.0. Run `python3 -m unittest discover -s tests -v` in a clean extraction. The offline tests use temporary Git repositories, synthetic scanner reports and a disposable OpenPGP key. The [three-repository example](../examples/multi-repo/README.md) exercises the public package and private source map.
 
 | Check | Observed result |
@@ -18,7 +20,7 @@ The Linux runs used Python 3.11.13, 3.12.13 and 3.13.15 with Git 2.43.0. Run `py
 
 We ran the ten workflow shell cases with scanner fixtures and again with Syft 1.58.0 and Grype 0.124.0. The live runs used a valid database built on 2026-12-30 at 06:20 UTC. Local Git objects replaced the fictional component remotes. The sample contains one synthetic Python package. The results cannot establish that a product has no vulnerabilities.
 
-We also ran eight local `act` cases covering a PR, tag, empty index, required enrollment, enrolled SBOM, changed digest, missing key and invalid key. The emulator used local checkouts, Python setup, workflow identity and an artifact test server. The pinned upload action sent the public files and encrypted reports separately to that server. GitHub-hosted runners, repository controls and hosted retention remain untested.
+We also ran eight local `act` cases covering a PR, tag, empty index, required enrollment, enrolled SBOM, changed digest, missing key and invalid key. The emulator used local checkouts, Python setup, workflow identity and an artifact test server. The pinned upload action sent the public files and encrypted reports separately to that server. GitHub-hosted runners, repository controls and hosted retention were untested at that point.
 
 `actionlint` 1.7.12 reports the two `job.workflow_*` properties as unknown. GitHub.com documents both in its [reusable workflow example](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). Keep the identity check enabled for hosted runs.
 
@@ -36,7 +38,26 @@ python3 -m releasekit scan
 
 Compare the detected packages with the original release inputs. A previously published SBOM may omit packages that the earlier scanner configuration missed.
 
+## Tag behavior regression
+
+The first GitHub-hosted push to `main`, at commit `0ce8945`, passed 62 tests, CycloneDX 1.6 validation, and live Syft and Grype scans. The caller and kit were in the same private repository. Monitoring warned about an empty index and scanned no supported SBOM. The `v0.2.0` and `v0.2.1` tag runs failed because the bundled example required `v1.0.0`.
+
+These runs predate `candidate_on_tag`. They did not cover calls from another repository, access controls, or hosted artifact retention. Repeat the cases below in a test repository after changing a caller or the reusable workflow. Use a kit revision that [supports the input](github.md#choose-a-caller) and disposable `v*` tags.
+
+| Case | Setup | Expected result |
+| --- | --- | --- |
+| Kit tag | Local caller with `KIT_PROJECT` and `KIT_SOURCES` unset. Push a tag that differs from the example version. | Checks and scan pass. No artifacts. |
+| Matching product tag | Set one variable to a test product. Push its exact version tag. | Candidate passes verification and uploads. `artifact_id` is set. |
+| Mismatched product tag | Keep that variable. Push a different version tag. | Scan job fails at the candidate step. No candidate artifact. |
+| Consumer default | Separate caller repository with `candidate_on_tag` omitted. Push matching and mismatched tags. | Same results as the two product tag cases. |
+| Consumer opt-out | Set `candidate_on_tag: false` in that caller. Push a `v*` tag. | Checks and scan pass. No artifacts and an empty `artifact_id`. |
+| Ordinary runs | Open a pull request, push to `main` and start a manual run, with candidates enabled. | Checks and scan run. No artifacts and an empty `artifact_id`. |
+
+Read `artifact_id` from a downstream job that declares `needs: assurance`. Record the kit commit, caller repository, event and result for each case.
+
 ## First GitHub-hosted trial
+
+Use this trial for each new consumer repository.
 
 1. Use public, redistributable inputs in a test repository. Enable the workflow with read-only permissions and a reviewed kit commit.
 2. Open a test pull request. Confirm the scanner versions and effective policy. Compare detected packages and licenses against a known build. Verify that no candidate is uploaded for the PR.
