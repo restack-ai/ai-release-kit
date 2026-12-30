@@ -8,6 +8,7 @@ import re
 import runpy
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ from typing import NamedTuple
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from releasekit import __version__
+from releasekit import __version__, cosign
 from releasekit.__main__ import cli
 from releasekit.core import digest, encode, read, require, sha
 from test_gate import script
@@ -204,6 +205,22 @@ class ProvenanceTest(unittest.TestCase):
                     self.verify(product, builder)
                     self.assertIn(digest(product.archive), self.output.getvalue())
                     self.assertEqual(RUN in self.output.getvalue(), builder == HOSTED)
+
+    @unittest.skipUnless(os.getenv("KIT_TEST_COSIGN") == "1", "set KIT_TEST_COSIGN=1 for Cosign")
+    def test_cli_with_real_cosign(self):
+        self.key, self.public = self.work / "release.key", self.work / "release.pub"
+        password = {"COSIGN_PASSWORD": os.urandom(24).hex()}
+        with patch.dict(os.environ, password):
+            subprocess.run(["cosign", "generate-key-pair", "--output-key-prefix", "release"],
+                           cwd=self.work, check=True, capture_output=True, timeout=60)
+        for kind, builder, claims in (("single", "local", None), ("multi", HOSTED, CLAIMS)):
+            with self.subTest(kind=kind), patch("releasekit.cosign", cosign):
+                product = self.product(kind, claims)
+                with patch.dict(os.environ, password):
+                    self.attest(product, builder)
+                shutil.rmtree(product.private)
+                self.verify(product, builder)
+                self.assert_refused("does not match|run link", self.verify, product, builder, "test/other")
 
     def test_private_details_stay_out_of_the_bundle(self):
         product = self.product("multi", CLAIMS)

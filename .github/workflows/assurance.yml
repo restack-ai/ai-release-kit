@@ -17,3 +17,32 @@ jobs:
       project: ${{ vars.KIT_PROJECT || 'examples/linear' }}
       sources: ${{ vars.KIT_SOURCES || '' }}
       candidate_on_tag: ${{ vars.KIT_PROJECT != '' || vars.KIT_SOURCES != '' }}
+
+  cosign-tests:
+    if: vars.KIT_PROJECT == '' && vars.KIT_SOURCES == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install Cosign from a verified download
+        run: bash tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+      - name: Run the signing and provenance tests with the verified Cosign
+        env:
+          KIT_TEST_COSIGN: '1'
+        run: |
+          export PATH="$RUNNER_TEMP/cosign:$PATH"
+          python - <<'PY'
+          import sys
+          import unittest
+          # unittest exits 0 when tests are skipped, so require every test to run.
+          for name in ('test_cosign.py', 'test_provenance.py'):
+              suite = unittest.defaultTestLoader.discover('tests', pattern=name)
+              result = unittest.TextTestRunner(verbosity=2).run(suite)
+              if not result.testsRun or result.skipped or not result.wasSuccessful():
+                  sys.exit(f'{name} did not run completely and pass')
+          PY

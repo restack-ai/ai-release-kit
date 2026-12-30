@@ -147,6 +147,16 @@ class LiveCosignTest(Case):
         bundle = sign(self.archive, self.statement, self.key, self.public)
         self.assertEqual(verify(self.archive, bundle, self.public), self.statement)
 
+    def test_cosign_field_aliases_are_rejected(self):
+        bundle = sign(self.archive, self.statement, self.key, self.public)
+        aliases = {"dsseEnvelope": "dsse_envelope", "mediaType": "media_type",
+                   "verificationMaterial": "verification_material"}
+        for original, alias in aliases.items():
+            record = json.loads(bundle)
+            record[alias] = record.pop(original)
+            with self.subTest(alias=alias), self.assertRaises(GateError):
+                verify(self.archive, encode(record), self.public)
+
     def test_archive_above_the_cosign_blob_limit(self):
         with self.archive.open("wb") as stream:
             stream.truncate(129 * 1024 * 1024)
