@@ -16,6 +16,7 @@ For an independently versioned runtime and model, [select their reviewed commits
 | Assess exposure and approve temporary exceptions | Security reviewer | Designated risk owner | Expiring exception and follow-up task |
 | Verify candidate, approve publication and enable rollback | Release maintainer | Release approver | Tag, commit, ZIP digest, approvals and destination |
 | Triage a new advisory | Security contact and affected maintainer | Incident lead | Affected releases, mitigation, retest and communication |
+| Review findings in supported releases | Security reviewer and component maintainer | Designated risk owner | Approved VEX version, review notes and remediation task |
 
 **Small projects.** One maintainer can own code, model and packaging. Ask a second maintainer to review exceptions and workflow changes when possible. If working solo, document who made the decision, disclose the absence of an independent review and arrange an external review for high-impact exceptions. A name in JSON is a declaration. Repository controls and signed decisions establish who approved it.
 
@@ -64,6 +65,7 @@ Give registry credentials only to the people who run `pin-model` or `fetch-model
 | `attest` | No | The weights and the candidate's private evidence |
 | `demo`, `lock`, `export-component`, `verify`, `verify-attestation` | No | The weights |
 | `monitor` | No | Neither. It reads enrolled SBOMs. |
+| `dashboard` | No | Neither. It reads saved monitor evidence and uses no network. |
 
 The weights can be in the payload directory or the store. `scan`, `candidate` and `monitor` still update the Grype database over the network, and `fetch-sources` still contacts GitHub.
 
@@ -71,8 +73,25 @@ The weights can be in the payload directory or the store. `scan`, `candidate` an
 
 Track supported versions and designate a primary and backup security contact. Route CI failures to maintainers through existing notification channels. Test that route following ownership changes. Rescan stored public SBOMs weekly and after urgent alerts. Retain native scanner reports privately when more matching context is needed.
 
+### Work through the findings
+
+`monitor` writes a private `dashboard.html` beside its evidence. Read it after every run. A passing run can still contain findings below the threshold.
+
+1. Fix incomplete releases first. Their findings are unknown.
+2. Handle blocking and unreviewed findings, then reviews that are stale or close to their 90-day limit.
+3. Record each decision in the [VEX draft](vex.md#review-a-draft) and have the risk owner approve it. A `not_affected` statement needs evidence from the shipped build.
+4. For an `affected` finding, assign an owner and a due date in your tracker. Check the suggested fix versions, then patch, rebuild, retest and publish a new version. Start before the review expires.
+5. Enroll the new release and review its findings separately. A statement applies to one SBOM, so earlier decisions do not carry over.
+6. Tell users of the old release to upgrade. Its findings stay visible until you [end its support](../supported/README.md).
+
+A VEX statement records a decision about a finding. It does not lower the threshold, replace a [policy exception](profile.md#handle-a-vulnerability) or approve a release.
+
+### Respond to an incident
+
 For a newly reported problem, open a restricted incident record. Record the first awareness time in UTC, affected versions and digests, exposure, fix availability and active exploitation indicators. Confirm receipt with the incident lead and escalate through a backup channel if needed. Pause affected distribution when warranted. Assess reporting duties with qualified reviewers. Patch, rebuild, retest and publish a new immutable version. Notify affected users and link the advisory to the corrected release.
 
-Choose a retention period from support commitments, contracts and applicable obligations. Record where evidence is kept and who can retrieve it. A short-lived CI artifact expires independently of the support window.
+### Keep the records
+
+Choose a retention period from support commitments, contracts and applicable obligations. Record where evidence is kept and who can retrieve it. Keep each approved VEX version with the monitor evidence it was checked against. A short-lived CI artifact expires independently of the support window.
 
 For a registry-pinned model, keep the pin file and the weights in restricted storage for the whole support window. The registry can delete or restrict the model. With the pin file, `fetch-models` can restore lost weights while the registry still serves the same model record and bytes at the same address. A lost pin file cannot be recreated because it contains a random value. Recover it from your backup or the candidate's private evidence. Otherwise pin and review the model again. `verify` needs the weights but does not need the pin file.

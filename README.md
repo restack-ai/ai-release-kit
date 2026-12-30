@@ -1,16 +1,22 @@
-# AI Release Kit v0.4.0
+# AI Release Kit v0.5.0
 
-[한국어 안내](README.ko.md) · [Team responsibilities](docs/operations.md) · [Inventory format](docs/profile.md) · [Model registries](docs/registry.md) · [GitHub setup](docs/github.md)
+[한국어 안내](README.ko.md) · [Team responsibilities](docs/operations.md) · [Inventory format](docs/profile.md) · [Model registries](docs/registry.md) · [Vulnerability reviews](docs/vex.md) · [GitHub setup](docs/github.md)
 
 A starter repository for teams shipping AI software. Build one CycloneDX 1.6 bill of materials for the release that users receive. Keep the application, packages, model weights and any shipped data identifiable even when they follow different release schedules.
 
 The included example is a Python predictor with a local library and a two-parameter model. It runs offline. The live path adds Syft for package discovery and Grype for vulnerability checks. The CLI uses the Python standard library. No commercial account, cloud platform or organizational directory is required.
 
-## What changed in 0.4.0
+## What changed in 0.5.0
+
+- [Try the vulnerability dashboard offline](#try-the-vulnerability-dashboard) with fictional releases. You need no scanner.
+- `monitor` now writes a private `dashboard.html` and `report.json` beside its scan evidence. The new `dashboard` command rebuilds both from saved evidence without a new scan.
+- Both commands accept `--vex FILE` for [reviewed OpenVEX records](docs/vex.md). Each record covers one advisory and one package in one enrolled SBOM. A record never hides a finding or lifts a block.
+
+## Model registry pins since 0.4.0
 
 - [Pin a model from Hugging Face or MLflow](#pin-a-model-from-a-registry). `pin-model` downloads one weight file and proposes its SHA-256 for review. `fetch-models` restores the same bytes later.
 - Registry names, versions and paths stay in a private store. The public SBOM carries the weight SHA-256 and a hash of the private record.
-- Registry use is optional. Existing commands never contact a model registry, and existing projects and callers work unchanged.
+- Registry use is optional. Only `pin-model` and `fetch-models` contact a model registry.
 
 ## Signing options since 0.3.0
 
@@ -56,6 +62,21 @@ KIT_TEST_COSIGN=1 python3 -m unittest discover -s tests -v
 ```
 
 **Demo output is unscanned.** The filename and the SBOM identify it as a demo. A candidate requires live scans, a clean Git checkout and an exact version tag. Publication remains a separate maintainer decision. The caller template's `handoff` job checks the candidate artifact ID and deploys nothing. See [how to connect a publisher](docs/github.md#hand-off-a-candidate).
+
+### Try the vulnerability dashboard
+
+See how reviews appear beside scan findings before you install a scanner or enroll a release. Both commands run offline with the Python standard library. Every product, advisory and review is fictional.
+
+```bash
+python3 tools/example_monitor.py out/try
+python3 -m releasekit --out out/try dashboard out/try/evidence --vex out/try/review.openvex.json
+```
+
+Open `out/try/dashboard/dashboard.html` in a browser. It shows 13 findings across five releases, and five findings have no review yet. `draft.openvex.json` in the same folder is the next version to review.
+
+The demo blocks at `High`. Three releases reach that threshold. `fernwick-chat-2.1` stays blocked even though its blocking findings are reviewed as `fixed` and `not_affected`. For your own releases, `monitor` takes the threshold from `block_at` in `policy.json`.
+
+To repeat the demo, replace `out/try` with a new directory in both commands. The [vulnerability review guide](docs/vex.md) covers [real reports](docs/vex.md#create-the-reports), [draft reviews](docs/vex.md#review-a-draft) and [file privacy](docs/vex.md#protect-the-files).
 
 ### Rehearse with three repositories
 
@@ -113,7 +134,8 @@ In this repository, `v*` tags mark kit versions until you set the GitHub variabl
 | Compare a candidate | `verify path/to/archive.zip` | Checks against trusted project files and regenerated SBOM |
 | Sign a candidate offline | `attest path/to/archive.zip` with [signing options](#sign-a-candidate) | New `archive.zip.sigstore.json` beside the ZIP |
 | Check signed provenance | `verify-attestation path/to/archive.zip` with [trusted values](#sign-a-candidate) | Signature and claims checked against the tagged checkout |
-| Follow supported releases | `monitor --require-enrolled` | Rechecks enrolled SBOMs with Grype and fails on an empty index |
+| Follow supported releases | `monitor --require-enrolled` | Rechecks enrolled SBOMs with Grype, writes a private dashboard and fails on an empty index |
+| Review saved findings offline | `dashboard out/monitor` with an optional [`--vex` file](docs/vex.md) | Private reports under `out/dashboard/` |
 
 ## Pin a model from a registry
 

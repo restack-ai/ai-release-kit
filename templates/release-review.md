@@ -15,6 +15,7 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 | Kit version used to build, sign and verify | |
 | Public key SHA-256 and trusted source, or GitHub attestation ID | |
 | Evidence location and retention decision | |
+| Private VEX file location, version and approver, if used | |
 | Prior version and rollback procedure | |
 | Support through and security contact | |
 
@@ -36,6 +37,7 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 - [ ] If signed, `verify-attestation` or `gh attestation verify` passed for this exact ZIP with the expected values above. The public key did not come from the download.
 - [ ] Any signature file or permanent public log entry was approved for disclosure. The signature was not treated as release approval.
 - [ ] Open risks have an authorized decision, expiry and remediation owner.
+- [ ] No VEX statement was used as a policy exception or release approval. Any VEX file planned for publication was approved for disclosure.
 - [ ] Rollback and alert routing have been tested. Supported versions will be monitored.
 
 | Decision | Person | Time in UTC | Evidence |
@@ -43,3 +45,4 @@ Keep this completed record in a restricted workspace. Publish only approved fact
 | Approve, hold or reject | | | |
 | Distribution or deployment completed | | | |
 | Monitoring enrollment confirmed | | | |
+| First findings review after enrollment completed | | | |

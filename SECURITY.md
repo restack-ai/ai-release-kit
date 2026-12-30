@@ -31,6 +31,17 @@ For [private provenance](docs/provenance.md), apply these rules.
 
 [GitHub attestations](docs/github.md#sign-candidates-with-github-attestations) rely on GitHub's identity and signing service instead of your key. For a public repository, the ZIP name, digest, repository names, workflow paths, tag and commit enter a permanent public log. Deleting the attestation does not remove that entry. Approve this disclosure before the first test tag.
 
+## Vulnerability reviews
+
+A [VEX file](docs/vex.md) records your decisions about findings in supported releases. A statement cannot hide a finding, change a scan result or approve a release.
+
+- Use monitor evidence and VEX files only from a source you trust. The kit checks their structure and consistency. It does not authenticate the evidence, the author or the decision. Protect the file with repository review rules.
+- Treat monitor evidence, reports, drafts and VEX files as private. Keep any `*.grype.stderr` files from scans with the private evidence. They name vulnerable packages, reviewers and mitigations, and can describe unfixed weaknesses. The standalone `dashboard.html` contains all the report data, so share it as carefully as the evidence.
+- Use a team name as the `author` if individual reviewers should stay private. Keep personal data, credentials and embargoed details out of the notes.
+- A VEX file committed for [hosted monitoring](docs/github.md#supply-a-reviewed-vex-file) is visible to everyone who can read that repository. In a public repository, it is public.
+- The workflow uploads monitoring reports only as an encrypted artifact, and only if you set `KIT_EVIDENCE_PUBLIC_KEY`. Decrypt and open them on a restricted machine.
+- Approve any VEX file for publication as a separate decision. The kit does not publish one.
+
 ## Model registry access
 
 Only `pin-model` and `fetch-models` contact a [model registry](docs/registry.md). Run them on a trusted machine. The supplied workflows accept no registry token.

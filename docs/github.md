@@ -17,6 +17,7 @@ The `v0.2.0` and `v0.2.1` tags predate this behavior and the `candidate_on_tag` 
 | `with.model_pins` | Assurance only, available from v0.4.0. Optional path to a [committed model store](#supply-registry-pinned-models) in the caller checkout. Empty by default. |
 | `with.candidate_on_tag` | Assurance only. Optional boolean, default `true`. Existing consumers that omit it keep building candidates on `v*` tag pushes. With `false`, tag pushes still run the checks and scan, and `artifact_id` is empty. |
 | `with.require_enrolled` | Monitoring only. Set this boolean to `true` to fail when no releases are enrolled. The default is `false`. |
+| `with.vex` | Monitoring only, available from v0.5.0. Optional path to a [reviewed VEX file](#supply-a-reviewed-vex-file) in the caller checkout. Empty by default. |
 | `needs.assurance.outputs.artifact_id` | Candidate artifact ID for a successful version-tag push with `candidate_on_tag` enabled. Empty in all other runs. Use only from a downstream job that declares `needs: assurance`. |
 | `needs.assurance.outputs.bundle_name` | Candidate ZIP filename inside the artifact, available from v0.3.0. Empty for scans. |
 | `needs.assurance.outputs.bundle_sha256` | Lowercase SHA-256 of that ZIP, available from v0.3.0. Empty for scans. |
@@ -236,13 +237,31 @@ Monitoring reads `policy.json` from the selected project or beside the selected 
 
 ### Check the monitored count
 
-A successful job alone does not show that a release was scanned. Without `require_enrolled`, an empty index also succeeds.
+A successful job alone does not show that a release was scanned. An empty index also succeeds when both `require_enrolled` and the VEX input are unset.
 
 1. Count the entries in the consumer's `supported/index.json`.
 2. Open the **Recheck public SBOMs enrolled in the caller** step in the run log. Find `Supported releases scanned: N`.
 3. Confirm that `N` equals the number of entries. Compare the file names in the log with your support records, because the kit cannot detect a release that nobody enrolled.
 
-The count appears only when every enrolled release passes. If any release fails, the job fails without a count. Read the per-file lines in the log and the `failures` field in `summary.json`. An empty index prints a warning and no count, or fails with `require_enrolled`.
+The count appears only when every enrolled release passes. With a VEX file, every statement must also be current and match a finding. Otherwise the job fails without a count. Read the per-file lines and the final `STOP` line in the log, then the `failures` field in `summary.json`. By default an empty index prints a warning and no count. It fails with `require_enrolled` or a VEX file.
+
+### Supply a reviewed VEX file
+
+Monitoring can compare its findings with your recorded decisions in an [OpenVEX file](vex.md). Pin a kit revision from v0.5.0 or later. Older revisions do not declare the `vex` input.
+
+**Check who can read the caller repository first.** Anyone with read access can see the author, the review notes and the affected packages. Git history keeps them after you delete the file. If those readers may not see the reviews, leave `KIT_VEX` unset and [compare the file on a reviewer machine](#replay-monitoring-evidence).
+
+1. Run monitoring without a VEX file and recover the [encrypted reports](#evidence-and-approval).
+2. [Review the draft](vex.md#review-a-draft) on a restricted machine.
+3. Commit the approved file to the caller repository through a reviewed pull request.
+4. Set the caller repository variable `KIT_VEX` to its path, such as `security/product.openvex.json`. The supplied callers pass it on. Custom callers can set `with.vex` directly.
+5. Run monitoring manually and check the result.
+
+The path must be relative to the checkout root and name a regular `.json` file. The job rejects absolute paths, `..`, control characters and symbolic links in any part of the path. From v0.5.0, the same rules apply to the selected project or sources path, its `policy.json` and `supported/index.json`, except for the `.json` suffix.
+
+A VEX file never hides a finding or turns a failing scan into a passing one. The job also fails if the file is invalid, a statement matches no finding, or a review is stale. A review becomes stale after 90 days, or earlier if the finding's severity or suggested fix versions change.
+
+The run log shows the `KIT_VEX` path, the enrolled file names and the finding counts. Keep confidential names out of them.
 
 ### Test monitoring outside production support
 
@@ -294,7 +313,7 @@ gpg --output evidence.tar --decrypt evidence.tar.gpg
 tar -tvf evidence.tar
 ```
 
-For a candidate, check the file list against the expected reports. Reject links, absolute paths and unexpected entries. Extract the reviewed archive into a new private directory. For [offline signing](provenance.md#sign-a-real-release), use `--evidence evidence` from its parent directory.
+For a candidate, check the file list against the expected reports. For monitoring, use the [list below](#replay-monitoring-evidence). Reject links, absolute paths and unexpected entries. Extract the reviewed archive into a new private directory. For [offline signing](provenance.md#sign-a-real-release), use `--evidence evidence` from its parent directory.
 
 ```bash
 mkdir -m 700 evidence && tar --no-same-owner --no-same-permissions -xf evidence.tar -C evidence
@@ -304,6 +323,28 @@ Only `evidence.tar.gpg` enters the sealed artifact. The workflows also attempt t
 
 [Users with repository read access can download workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts). Use this option only when those users may receive ciphertext. Copy the archive to approved storage before the repository's artifact retention period expires. Encryption protects the reports in storage. Verify the publisher and the approver separately.
 
+### Replay monitoring evidence
+
+A complete `sealed-monitor-*` archive contains these files. A failed run can omit some of them.
+
+| File | Contents |
+| --- | --- |
+| `summary.json` | Threshold, enrolled digests and per-file failures |
+| `*.cdx.json.grype.json` | Native Grype report for each release |
+| `*.cdx.json.grype.stderr` | Private diagnostics, only if Grype wrote to standard error |
+| `*.cdx.json.review.json` | Policy result for each finding |
+| `report.json` and `dashboard.html` | All findings with any matching reviews, including the VEX author and notes |
+| `draft.openvex.json` | Next VEX version to review, if a finding is unreviewed or stale and any supplied file is valid |
+| `reviewed.openvex.json` | The supplied VEX data with normalized formatting, if every statement is current and matches a finding |
+
+Open `evidence/dashboard.html` in a browser on the reviewer machine. To compare the same scan with another VEX file, run a trusted kit from v0.5.0 or later. Set `EVIDENCE` to the extracted directory and `VEX` to the private file.
+
+```bash
+python3 -m releasekit --out out/replay dashboard "$EVIDENCE" --vex "$VEX"
+```
+
+The command runs offline and leaves the evidence unchanged. It shows the findings from the original scan and checks review age against the current time. Run monitoring again to find newer advisories. Keep the replay as private as the evidence. To practice with fictional data, use the [offline demo](vex.md#try-it-offline).
+
 Keep a record of final sign-off, the source commit, tag, build inputs, CI run, release digest and observed deployment. A squash merge is compatible with this process when the tagged commit is the build source and the associated pull request is retained. A permanent development branch is optional.
 
 ## Extensions to implement deliberately
@@ -312,6 +353,6 @@ Keep a record of final sign-off, the source commit, tag, build inputs, CI run, r
 2. Add signature or attestation checks for upstream sources. A matching commit and content hash establish the selected bytes. Publisher identity requires a separate trusted check.
 3. Add a protected publishing job that verifies the exact candidate digest and human approval. Limit publication permissions to that job. Require [a verified attestation](#verify-the-signed-zip) or [private provenance](provenance.md), and document verification for users.
 4. Add per-platform image reconciliation, model registry audit records and deployment rollback tests for a hosted inference service.
-5. Route monitoring failures to a private incident process. Record triage decisions and publish an advisory or VEX document when justified.
+5. Route monitoring failures to a private incident process. Record triage decisions in the [reviewed VEX file](vex.md). The kit does not publish it. Approve and publish an advisory or VEX document separately when justified.
 
 Review Action updates from Dependabot. Check the pinned versions and SHA-256 hashes in the [scanner installer](../tools/install-scanners.sh) and [Cosign installer](../tools/install-cosign.sh), along with schema revisions and wheel hashes. Test scanner updates with a representative image, a real package inventory and a known safe synthetic finding. Run the [live signing tests](../CONTRIBUTING.md#local-checks) before merging a Cosign update.

@@ -13,6 +13,7 @@ Keep one restricted record per rollout, region and traffic cohort.
 | External API route, data terms and fallback | | | |
 | Infrastructure commit and configuration version | | | |
 | Public inventory, private evidence and rollback target | | | |
+| Monitor scan time, open findings and VEX version if used | | | |
 
 Record the operator, approver, UTC observation time, rollout percentage,
 monitoring owner and decision to continue, pause or roll back. Record references
