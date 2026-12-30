@@ -27,7 +27,10 @@ def write(path, data):
 
 
 def syft():
-    return {"descriptor": {"name": "syft", "version": "fixture"},
+    catalogers = {"requested": {"default": ["directory", "file"]},
+                  "used": ["javascript-lock-cataloger", "python-installed-package-cataloger"]}
+    return {"descriptor": {"name": "syft", "version": "fixture",
+                           "configuration": {"catalogers": catalogers}},
             "artifacts": [{"name": "kit-linear", "version": "0.4.0",
                            "purl": "pkg:pypi/kit-linear@0.4.0",
                            "licenses": [{"spdxExpression": "Apache-2.0"}]}]}

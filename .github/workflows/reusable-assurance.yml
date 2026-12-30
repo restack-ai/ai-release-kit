@@ -104,9 +104,11 @@ jobs:
       - *caller
       - *python
       - *prepare
-      - name: Install scanners from verified archives
+      - name: Install verified scanners and check Python and npm coverage
         working-directory: kit
-        run: bash tools/install-scanners.sh "$RUNNER_TEMP/scanners"
+        run: |
+          bash tools/install-scanners.sh "$RUNNER_TEMP/scanners"
+          KIT_SYFT="$RUNNER_TEMP/scanners/syft" python -I tools/check_scanner_coverage.py
       - name: Scan the reviewed payload and gate tagged candidates
         working-directory: subject
         env: *settings

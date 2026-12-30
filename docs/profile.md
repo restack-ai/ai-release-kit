@@ -50,7 +50,11 @@ python3 -m releasekit inventory project/payload/runtime
 
 The example threshold is High. Critical and unrecognized severities also block. Findings below the threshold remain in the private report for review. A scanner error, unreadable report, unexpected ignored finding, expired exception or failed comparison stops packaging. Grype is configured to update its database and enforce a maximum database build age of 120 hours. Tune these choices for your project.
 
-The adapters supply a temporary empty scanner configuration. Explicit scanner path exclusions and Grype fix-state filters stop the gate. Missing severity data is treated as unknown. Confirm coverage of the selected ecosystems and the effective scanner options when upgrading tools.
+The adapters run each scanner in a temporary directory with an empty configuration. They pass through system paths, home and cache locations, temporary directories, the locale, proxies, and TLS certificate paths. Grype may also use `GRYPE_DB_CACHE_DIR`. The kit sets its own database update and age checks. It rejects nonempty `SYFT_EXCLUDE` and `GRYPE_EXCLUDE` for the corresponding tool and drops other inherited scanner options.
+
+Syft must report its default cataloger request for the target and name the active catalogers. A directory uses `directory` and `file`. A Docker archive uses `image` and `file`. The kit rejects additional selections and removals. Grype fix-state filters and ignored findings stop the gate. Missing severity data counts as unknown.
+
+Run `python3 tools/check_scanner_coverage.py` to verify the installed Syft with a mixed Python and npm fixture. The check sets a Python-only selection in the parent process and expects all three package URLs. Review representative builds for every ecosystem you ship.
 
 Prefer remediation. If risk is explicitly accepted, add an entry like the following to `exceptions`. This example is **intentionally expired and nonfunctional**. Replace the example values using a reviewed decision and the `files_sha256` printed by `check`. Remove obsolete exceptions before refreshing a changed build. The expiry date is exclusive at midnight UTC.
 

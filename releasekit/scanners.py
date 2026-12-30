@@ -9,14 +9,19 @@ from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, packag
 
 
 def run_json(tool, args, dest):
-    binary = os.environ.get("KIT_" + tool.upper(), tool)
     prefix = tool.upper()
+    binary = os.environ.get("KIT_" + prefix, tool)
     require(not os.environ.get(prefix + "_EXCLUDE"), f"remove {prefix}_EXCLUDE before scanning")
-    env = dict(os.environ, GRYPE_DB_VALIDATE_AGE="true", GRYPE_DB_MAX_ALLOWED_BUILT_AGE="120h",
-               GRYPE_DB_AUTO_UPDATE="true", GRYPE_ONLY_FIXED="false",
-               GRYPE_CHECK_FOR_APP_UPDATE="false", SYFT_CHECK_FOR_APP_UPDATE="false")
-    # Both CLIs discover settings in the user's home as well as the working
-    # directory. An explicit, empty config selects the scanner defaults.
+    env = {k: v for k, v in os.environ.items() if k in {
+        "PATH", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "TMPDIR", "LANG", "HOME",
+        "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
+        "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"}}
+    env[prefix + "_CHECK_FOR_APP_UPDATE"] = "false"
+    if tool == "grype":
+        if "GRYPE_DB_CACHE_DIR" in os.environ:
+            env["GRYPE_DB_CACHE_DIR"] = os.environ["GRYPE_DB_CACHE_DIR"]
+        env.update(GRYPE_DB_VALIDATE_AGE="true", GRYPE_DB_MAX_ALLOWED_BUILT_AGE="120h",
+                   GRYPE_DB_AUTO_UPDATE="true", GRYPE_ONLY_FIXED="false")
     with tempfile.TemporaryDirectory() as cwd, dest.open("xb") as out:
         config = Path(cwd) / "defaults.yaml"
         config.write_text("{}\n", encoding="utf-8")
@@ -28,7 +33,18 @@ def run_json(tool, args, dest):
     settings = report["descriptor"].get("configuration", {})
     require(isinstance(settings, dict), f"malformed {tool} configuration")
     require(not settings.get("exclude"), f"review {tool} path exclusions before proceeding")
-    if tool == "grype":
+    if tool == "syft":
+        source = args[0].partition(":")[0] if args else ""
+        scope = {"dir": "directory", "docker-archive": "image"}.get(source)
+        catalogers = settings.get("catalogers")
+        require(scope and isinstance(catalogers, dict) and
+                catalogers.get("requested") == {"default": [scope, "file"]},
+                "expected default Syft catalogers for this target")
+        used = catalogers.get("used")
+        require(isinstance(used, list) and used, "expected a nonempty list of active Syft catalogers")
+        for name in used:
+            label(name, "Syft cataloger")
+    elif tool == "grype":
         # These options can remove coverage before the match list is emitted.
         filters = ("only-fixed", "only-notfixed", "ignore-wontfix", "ignore-states")
         require(not any(settings.get(key) for key in filters), "review Grype fix-state filters")
