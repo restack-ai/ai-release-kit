@@ -11,6 +11,10 @@ on:
         description: Multi-repository sources file in the caller, supersedes project
         type: string
         default: ''
+      vex:
+        description: Reviewed OpenVEX .json file in the caller, never a waiver
+        type: string
+        default: ''
       require_enrolled:
         description: Fail the job when the support index is empty
         type: boolean
@@ -47,6 +51,7 @@ jobs:
         env:
           KIT_PROJECT: ${{ inputs.project }}
           KIT_SOURCES: ${{ inputs.sources }}
+          KIT_VEX: ${{ inputs.vex }}
           KIT_GRYPE: ${{ runner.temp }}/scanners/grype
           REQUIRE_ENROLLED: ${{ inputs.require_enrolled }}
           PYTHONPATH: ${{ github.workspace }}/kit
@@ -54,19 +59,26 @@ jobs:
           python -I - <<'PY'
           import os
           from pathlib import Path
-          sources = os.environ['KIT_SOURCES']
+          sources, vex = os.environ['KIT_SOURCES'], os.environ['KIT_VEX']
           value = sources or os.environ['KIT_PROJECT']
-          path = Path(value)
-          if not value or path.is_absolute() or '..' in path.parts:
-              raise SystemExit('A path relative to the caller checkout is required')
-          policy = (path.parent if sources else path) / 'policy.json'
-          for item in (path, policy, Path('supported/index.json')):
-              if item.is_symlink() or not item.resolve(strict=True).is_relative_to(Path.cwd()):
-                  raise SystemExit('Expected an input inside the caller checkout')
+          if not value or not (value + vex).isprintable():
+              raise SystemExit('Expected a project or sources path, without control characters')
+          if vex and Path(vex).suffix != '.json':
+              raise SystemExit('vex: expected a .json file')
+          folder = Path(value).parent if sources else Path(value)
+          files = {'policy': folder / 'policy.json', 'support index': 'supported/index.json',
+                   'sources': sources, 'vex': vex}
+          for name, path in files.items():
+              if path and (os.path.isabs(path) or os.path.realpath(path) != str(Path.cwd() / path)
+                           or not os.path.isfile(path)):
+                  raise SystemExit(f'{name}: expected a relative path to a regular file, without links or ..')
           PY
           options=()
           if [[ "$REQUIRE_ENROLLED" == true ]]; then
             options+=(--require-enrolled)
+          fi
+          if [[ -n "$KIT_VEX" ]]; then
+            options+=(--vex="$KIT_VEX")
           fi
           python -P -m releasekit --out "$RUNNER_TEMP/result" monitor "${options[@]}"
       - name: Encrypt monitoring reports for the review team
