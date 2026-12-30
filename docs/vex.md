@@ -49,11 +49,15 @@ Each finding has a scanner `decision` of `block` or `review` and a separate revi
 ## Review a draft
 
 1. Fix incomplete releases first. A draft contains only findings from complete scans, so it omits your earlier statements about an incomplete release.
-2. Copy the draft to a private working file. Leave the original in place.
+2. Copy the draft to a new file on a trusted machine. This checkout ignores the root `private/` directory. In another checkout, check its ignore rules first. If the directory already exists, confirm that only you can access it. Git ignore rules do not protect files already tracked.
 
 	```bash
-	mkdir -p private
-	cp out/week-01/monitor/draft.openvex.json private/next.openvex.json
+	(
+	  umask 077
+	  set -Ce
+	  mkdir -p private
+	  cat out/week-01/monitor/draft.openvex.json > private/next.openvex.json
+	)
 	```
 
 3. Find each statement with an empty `status_notes`. These statements are new or replace a stale review. For a stale review, read the old decision in the dashboard and check it again.
@@ -71,7 +75,7 @@ Each finding has a scanner `decision` of `block` or `review` and a separate revi
 
 The kit gives the first draft a document `@id` and version 1. Each later draft keeps the `@id` and adds 1 to the version of the file you supplied. If you change an approved file without a new draft, increase `version` and update the document `timestamp` yourself.
 
-If all findings disappear, archive the review and omit `--vex`. When the same findings return, a fresh draft can reuse the archived document ID and start at version 1. Reassess the findings, continue from the last archived version and update the timestamps before approval.
+If all findings disappear, archive the review and omit `--vex`. When the same findings return, a fresh draft can reuse the archived document ID and start at version 1. Reassess the findings, set `version` above the last archived version and update the timestamps before approval.
 
 ## Choose a status
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from releasekit.triage import read_snapshot
 from releasekit.vex import assess
+from tools.example_repos import commit, git
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +28,17 @@ class ExampleMonitorTest(unittest.TestCase):
     def files(self):
         return {p.relative_to(self.root).as_posix(): p.read_bytes()
                 for p in self.root.rglob("*") if p.is_file()}
+
+    def test_private_review_stays_out_of_git(self):
+        (self.root / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+        commit(self.root, "Initialize the example checkout")
+        for name in ("private/next.openvex.json", "security/product.openvex.json"):
+            path = self.root / name
+            path.parent.mkdir()
+            path.write_text("{}")
+        git(self.root, "add", "-A")
+        self.assertEqual(git(self.root, "diff", "--cached", "--name-only"),
+                         "security/product.openvex.json")
 
     def test_example_is_a_valid_partial_review(self):
         result = self.run_example("out/try me")

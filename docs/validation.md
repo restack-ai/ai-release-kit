@@ -34,7 +34,7 @@ The offline suite uses scanner fixtures. It checks selected workflow settings as
 
 ### Monitoring trial for 0.5.0
 
-We tested the code at `8788690` in a private GitHub repository. A temporary commit added three test callers, one synthetic SBOM, test policies and reviews. We supplied a disposable public encryption key directly to the sealing step. The trial used the same repository for the caller and the kit.
+We tested the code at `8788690` in a private GitHub repository. A temporary commit added three test callers, one synthetic SBOM, test policies and reviews. Each caller passed the review path directly to `with.vex`. We supplied a disposable public encryption key directly to the sealing step. The trial used the same repository for the caller and the kit.
 
 Grype 0.124.0 reported five matches. With a Critical threshold the reviewed scan passed. Lowering the threshold to High blocked one finding despite a `not_affected` review. Supplying a duplicate statement at the Critical threshold also failed the job. Each run uploaded one encrypted archive. We verified its digest, decrypted it and reproduced the HTML byte for byte from the stored report. Offline replay produced the same JSON apart from the assessment time.
 
