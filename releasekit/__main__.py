@@ -164,7 +164,10 @@ def cli(argv=None):
             require(args.sources.is_file(), "missing sources file")
         policy = read(folder / "policy.json")
         require(policy["block_at"] in SEVERITIES, "invalid monitor threshold")
-        if monitor(Path("supported"), output, policy["block_at"]) == 0:
+        scanned = monitor(Path("supported"), output, policy["block_at"])
+        if scanned:
+            print("Supported releases scanned:", scanned)
+        else:
             message = "No supported releases enrolled. No historical releases scanned."
             require(not args.require_enrolled, message)
             warn(message)

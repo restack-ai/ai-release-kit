@@ -6,15 +6,16 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import chdir, redirect_stderr, redirect_stdout
+from contextlib import chdir, nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from releasekit.__main__ import cli
-from releasekit.bundle import make_bom
+from releasekit.bundle import BOM_NAME, build, make_bom
 from releasekit.core import GateError, digest, encode, load_project, read
 from releasekit.scanners import run_json
-from test_release import EXAMPLE, fake_tools, syft
+from test_release import EXAMPLE, fake_tools, grype, syft
 
 
 class AdoptionTest(unittest.TestCase):
@@ -47,20 +48,75 @@ class AdoptionTest(unittest.TestCase):
              redirect_stderr(log), redirect_stdout(log):
             cli(self.args + ["monitor"])
             self.assertIn("::warning::No supported releases enrolled", log.getvalue())
+            self.assertNotIn("Supported releases scanned", log.getvalue())
             with self.assertRaisesRegex(GateError, "No supported releases enrolled"):
                 cli(self.args + ["monitor", "--require-enrolled"])
         self.assertFalse((self.root / "output/monitor").exists())
 
-    def test_required_monitor_scans_enrolled_release(self):
+    def enroll(self, version, mode="candidate"):
+        manifest, _ = load_project(self.project)
+        manifest["version"] = version
+        bundle = self.root / "bundles" / f"{version}-{mode}"
+        path, _ = build(bundle, self.project, manifest, mode)
         folder = self.root / "supported"
-        folder.mkdir()
-        bom = folder / "release.cdx.json"
-        bom.write_bytes(encode(make_bom(load_project(self.project)[0], "candidate")))
-        (folder / "index.json").write_bytes(encode({bom.name: digest(bom)}))
-        with chdir(self.root), redirect_stdout(io.StringIO()), \
-             patch("releasekit.scanners.run_json", side_effect=fake_tools):
-            cli(self.args + ["monitor", "--require-enrolled"])
-        self.assertEqual(read(self.root / "output/monitor/release.cdx.json.review.json"), [])
+        folder.mkdir(exist_ok=True)
+        shutil.copyfile(bundle / BOM_NAME, folder / f"{version}.cdx.json")
+        index = {p.name: digest(p) for p in folder.glob("*.cdx.json")}
+        (folder / "index.json").write_bytes(encode(index))
+        with ZipFile(path) as archive:
+            return archive.read(BOM_NAME)
+
+    def required_monitor(self, out, severity=None, error=None):
+        scanned = []
+
+        def scanner(tool, args, dest):
+            self.assertEqual(tool, "grype")
+            self.assertTrue(args[0].startswith("sbom:"))
+            scanned.append(Path(args[0].removeprefix("sbom:")).read_bytes())
+            report = grype(severity)
+            dest.write_bytes(encode(report))
+            return report
+
+        log = io.StringIO()
+        with chdir(self.root), redirect_stdout(log), \
+             patch("releasekit.scanners.run_json", side_effect=scanner), \
+             self.assertRaisesRegex(GateError, error) if error else nullcontext():
+            cli(["--project", str(self.project), "--out", out, "monitor", "--require-enrolled"])
+        return log.getvalue(), scanned, read(self.root / out / "monitor/summary.json")
+
+    def test_required_monitor_scans_enrolled_releases(self):
+        boms = []
+        for count, version in enumerate(("v1.0.0", "v1.1.0"), 1):
+            boms.append(self.enroll(version))
+            log, scanned, summary = self.required_monitor(f"pass-{count}")
+            self.assertEqual(log.splitlines()[-1], f"Supported releases scanned: {count}")
+            self.assertEqual(scanned, boms)
+            self.assertEqual(summary, {"block_at": "High", "failures": {},
+                                       "releases": read(self.root / "supported/index.json")})
+            review = self.root / f"pass-{count}/monitor/{version}.cdx.json.review.json"
+            self.assertEqual(read(review), [])
+
+    def test_required_monitor_applies_current_threshold(self):
+        bom = self.enroll("v1.0.0")
+        log, _, _ = self.required_monitor("before", "Medium")
+        self.assertEqual(log.splitlines()[-1], "Supported releases scanned: 1")
+        policy = read(self.project / "policy.json")
+        policy["block_at"] = "Medium"
+        (self.project / "policy.json").write_bytes(encode(policy))
+        log, scanned, summary = self.required_monitor("after", "Medium", "1 supported release")
+        self.assertNotIn("Supported releases scanned", log)
+        self.assertEqual(scanned, [bom])
+        self.assertEqual(summary, {"block_at": "Medium",
+                                   "failures": {"v1.0.0.cdx.json": "blocking findings"},
+                                   "releases": read(self.root / "supported/index.json")})
+
+    def test_required_monitor_rejects_demo_sbom(self):
+        bom = self.enroll("v1.0.0")
+        self.enroll("v1.1.0", "demo")
+        log, scanned, summary = self.required_monitor("mixed", error="1 supported release")
+        self.assertNotIn("Supported releases scanned", log)
+        self.assertEqual(scanned, [bom])
+        self.assertEqual(summary["failures"], {"v1.1.0.cdx.json": "expected a candidate SBOM"})
 
     def test_lock_requires_review(self):
         path = self.project / "payload/model/weights.json"
