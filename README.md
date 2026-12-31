@@ -1,4 +1,4 @@
-# <img src="assets/readme/mark.svg" alt="Kit logo" align="left" width="36" height="36"> AI Release Kit
+# <img src="assets/readme/mark.svg" alt="Kit logo" align="left" width="36" height="36">AI Release Kit
 
 [![Python 3.11+](assets/readme/python.svg)](#try-the-vulnerability-dashboard)
 [![License Apache-2.0](assets/readme/license.svg)](LICENSE)
@@ -86,7 +86,7 @@ The ZIP has the same SHA-256 as the single-project demo. Commit pins and review 
 Run `python3 -m releasekit --help` to list commands. The CLI uses the Python standard library. Live checks use Syft to discover packages and Grype to find known vulnerabilities. Grype may download a vulnerability database.
 
 1. **Describe what ships.** Copy [`examples/linear`](examples/linear) to `project/` and replace the example files. Keep the original for tests. Export `KIT_PROJECT=project` in your shell. Give each independently versioned model its own component.
-2. **Review the inventory.** [Install Syft and Grype](docs/profile.md#prepare-the-reviewed-inventory). Run `inventory` on each built software component. Update `release.json` with the reviewed packages, then run `lock` and check the diff. Set the license allowlist and vulnerability threshold in `policy.json`.
+2. **Review the inventory.** [Install Syft and Grype](docs/profile.md#prepare-the-reviewed-inventory). Run `inventory` on each built software component. Update `release.json` with the reviewed packages, then run `lock` and check the diff. Set `allowed_licenses` and the `block_at` severity threshold in [`policy.json`](examples/linear/policy.json).
 3. **Check the build.** Run `check` and `scan` locally and on pull requests. Configure [protected tags, reviewers and private evidence](docs/github.md#before-enabling-public-workflows).
 4. **Prepare the release.** Tag the reviewed commit. Run [`candidate` and `verify`](docs/github.md#local-release-rehearsal) and optionally [sign the ZIP](#sign-a-candidate). A maintainer reviews the findings, model and data rights, records [approval](templates/release-review.md) and publishes through your team's usual channel.
 5. **Watch supported versions.** [Enroll the public SBOM](supported/README.md), run `monitor --require-enrolled` and [check the monitored count](docs/github.md#check-the-monitored-count). The flag makes an empty index fail.
