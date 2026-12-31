@@ -1,15 +1,38 @@
 """Explicit live scanner adapters. The offline demo never calls these functions."""
 import os
+import re
+import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-from .core import (SEVERITIES, SOFTWARE, digest, encode, identity, label, package_key,
-                   read, require, start_evidence)
+from .core import (DIGEST, SEVERITIES, SOFTWARE, GateError, digest, encode, identity,
+                   label, package_key, read, require, start_evidence)
 from .pins import pin_id, read_pin, weight_path
 
+BLOCKED = "blocking findings"
+SAFE_FAILURES = {"support digest mismatch", "expected a candidate SBOM", BLOCKED}
 
-def run_json(tool, args, dest):
+
+@contextmanager
+def private_stderr(path):
+    with tempfile.TemporaryFile() as diagnostic:
+        try:
+            yield diagnostic
+        except subprocess.CalledProcessError as err:
+            if not diagnostic.tell():
+                raise
+            raise GateError(f"Grype exited with status {err.returncode}, "
+                            f"see {path.name} in the private evidence") from None
+        finally:
+            if diagnostic.tell():
+                diagnostic.seek(0)
+                with path.open("xb") as log:
+                    shutil.copyfileobj(diagnostic, log)
+
+
+def run_json(tool, args, dest, *, private=False):
     prefix = tool.upper()
     binary = os.environ.get("KIT_" + prefix, tool)
     require(not os.environ.get(prefix + "_EXCLUDE"), f"remove {prefix}_EXCLUDE before scanning")
@@ -27,8 +50,14 @@ def run_json(tool, args, dest):
         config = Path(cwd) / "defaults.yaml"
         config.write_text("{}\n", encoding="utf-8")
         env[prefix + "_CONFIG"] = str(config.resolve())
-        subprocess.run([binary, *args], cwd=cwd, stdout=out, check=True, timeout=1200, env=env)
+        with private_stderr(dest.with_suffix(".stderr")) if private else nullcontext() as stderr:
+            subprocess.run([binary, *args], cwd=cwd, stdout=out, stderr=stderr, check=True, timeout=1200, env=env)
     report = read(dest)
+    validate_report(tool, args, report)
+    return report
+
+
+def validate_report(tool, args, report):
     require(report["descriptor"]["name"] == tool, f"unexpected {tool} report")
     label(report["descriptor"]["version"], f"{tool} version")
     settings = report["descriptor"].get("configuration", {})
@@ -49,7 +78,6 @@ def run_json(tool, args, dest):
         # These options can remove coverage before the match list is emitted.
         filters = ("only-fixed", "only-notfixed", "ignore-wontfix", "ignore-states")
         require(not any(settings.get(key) for key in filters), "review Grype fix-state filters")
-    return report
 
 
 def inventory(report):
@@ -101,8 +129,13 @@ def findings(report, threshold, exceptions=()):
     return result
 
 
-def scan_sbom(sbom, dest):
-    return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest)
+def check_sbom_name(name):
+    require(isinstance(name, str) and name.isprintable() and
+            re.fullmatch(r"[^\s/\\:][^/\\:]*\.cdx\.json", name), "invalid SBOM filename")
+
+
+def scan_sbom(sbom, dest, **options):
+    return run_json("grype", ["sbom:" + str(sbom.resolve()), "-o", "json"], dest, **options)
 
 
 def review_identity(component):
@@ -174,33 +207,66 @@ def review(project, manifest, policy, evidence, *, source_map=None, pin_files=No
     return rows
 
 
-def monitor(folder, evidence, threshold):
-    """Recheck supported public release SBOMs. Never inherit past waivers."""
-    index = read(folder / "index.json")
+def support_index(folder):
+    path = folder / "index.json"
+    require(not folder.is_symlink() and not path.is_symlink(), "linked support folder or index")
+    require(path.is_file(), "missing support index")
+    index = read(path)
     require(isinstance(index, dict), "expected a filename to digest mapping")
+    for name, expected in index.items():
+        check_sbom_name(name)
+        require(isinstance(expected, str) and re.fullmatch(DIGEST, expected),
+                f"{name}: expected a lowercase SHA-256 digest")
     require(set(index) == {p.name for p in folder.glob("*.cdx.json")}, "support index mismatch")
+    return index
+
+
+def check_enrolled(path, expected):
+    require(path.is_file() and not path.is_symlink() and digest(path) == expected,
+            "support digest mismatch")
+
+
+def rescan(path, expected, evidence, threshold):
+    check_enrolled(path, expected)
+    bom = read(path)
+    require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
+            and {"name": "releasekit:mode", "value": "candidate"} in
+            bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
+    report = scan_sbom(path, evidence / (path.name + ".grype.json"), private=True)
+    rows = findings(report, threshold)
+    check_enrolled(path, expected)
+    (evidence / (path.name + ".review.json")).write_bytes(encode(rows))
+    require(not any(f["decision"] == "block" for f in rows), BLOCKED)
+    return rows
+
+
+def monitor(folder, evidence, threshold, on_complete=None):
+    """Recheck supported public release SBOMs. Never inherit past waivers.
+
+    on_complete runs once all evidence is written. It returns further reasons to fail.
+    """
+    index = support_index(folder)
     if not index:
         return 0
-    evidence.mkdir(parents=True, exist_ok=False)
+    require(not evidence.exists() and not evidence.is_symlink(),
+            "monitor output already exists, choose a new --out")
+    evidence.mkdir(parents=True, exist_ok=False, mode=0o700)
     failures = {}
     for name, expected in sorted(index.items()):
-        path = folder / name
         try:
-            require(not path.is_symlink() and digest(path) == expected, "support digest mismatch")
-            bom = read(path)
-            require(bom["bomFormat"] == "CycloneDX" and any(p.get("purl") for p in bom["components"])
-                    and {"name": "releasekit:mode", "value": "candidate"} in
-                    bom["metadata"]["component"]["properties"], "expected a candidate SBOM")
-            report = scan_sbom(path, evidence / (name + ".grype.json"))
-            rows = findings(report, threshold)
-            (evidence / (name + ".review.json")).write_bytes(encode(rows))
-            require(not any(f["decision"] == "block" for f in rows), "blocking findings")
-            print(f"{name}: reviewed {len(rows)} findings")
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
-            print(f"{name}: {err}")
-            failures[name] = str(err)
+            rows = rescan(folder / name, expected, evidence, threshold)
+            print(f"{name}: {len(rows)} Grype {'match' if len(rows) == 1 else 'matches'}")
+        except (OSError, ValueError, LookupError, TypeError, AttributeError, RecursionError,
+                subprocess.SubprocessError) as err:
+            reason = failures[name] = str(err)
+            if reason not in SAFE_FAILURES:
+                reason = "scan failed, see the private summary.json"
+            print(f"{name}: {reason}")
     (evidence / "summary.json").write_bytes(encode({
         "block_at": threshold, "releases": index, "failures": failures,
     }))
-    require(not failures, f"follow up on {len(failures)} supported release(s)")
+    problems = [f"follow up on {len(failures)} supported release(s)"] if failures else []
+    if on_complete:
+        problems += on_complete()
+    require(not problems, "; ".join(problems))
     return len(index)

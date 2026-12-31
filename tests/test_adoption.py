@@ -69,7 +69,7 @@ class AdoptionTest(unittest.TestCase):
     def required_monitor(self, out, severity=None, error=None):
         scanned = []
 
-        def scanner(tool, args, dest):
+        def scanner(tool, args, dest, *, private=False):
             self.assertEqual(tool, "grype")
             self.assertTrue(args[0].startswith("sbom:"))
             scanned.append(Path(args[0].removeprefix("sbom:")).read_bytes())

@@ -14,4 +14,5 @@ jobs:
     with:
       project: ${{ vars.KIT_PROJECT || 'examples/linear' }}
       sources: ${{ vars.KIT_SOURCES || '' }}
+      vex: ${{ vars.KIT_VEX || '' }}
       require_enrolled: ${{ fromJSON(vars.KIT_REQUIRE_ENROLLED || 'false') }}

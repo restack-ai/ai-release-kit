@@ -43,7 +43,7 @@ def grype(severity=None):
     return {"descriptor": {"name": "grype", "version": "fixture"}, "matches": matches}
 
 
-def fake_tools(tool, args, dest):
+def fake_tools(tool, args, dest, *, private=False):
     data = syft() if tool == "syft" else grype()
     write(dest, data)
     return data

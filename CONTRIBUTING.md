@@ -49,6 +49,11 @@ The suite runs the shipped gate and ID checks and guards the workflow inputs.
 Repeat the [hosted tag cases](docs/validation.md#tag-behavior-regression)
 when changing GitHub expressions, sharing or artifact handling.
 
+For changes to monitoring, run the [dashboard example](docs/vex.md#try-it-offline)
+and [review checks](docs/validation.md#vulnerability-review-checks). Include a
+blocked scan and a partial scan. Preserve the original evidence and use a new
+output directory for each replay.
+
 ## Review expectations
 
 - Explain which release decision changes and why. Add a test that fails without the fix.

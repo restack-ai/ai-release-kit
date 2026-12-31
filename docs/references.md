@@ -7,6 +7,8 @@
 | [Official CycloneDX schemas](https://github.com/CycloneDX/specification/tree/52dc6af1178c975df9b4e880ed34fee682daa7de/schema) | Input for the CI schema validation step |
 | [Syft formats](https://oss.anchore.com/docs/guides/sbom/formats/) | Native Syft JSON for the private inventory |
 | [Grype scan targets](https://oss.anchore.com/docs/guides/vulnerability/scan-targets/) | Inspect native and CycloneDX inventories |
+| [OpenVEX specification](https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md) | Format of the [reviewed VEX file](vex.md). The kit accepts a strict subset of version 0.2.0. |
+| [OpenVEX JSON schema](https://github.com/openvex/spec/blob/93139bd2c65390b504e47f82f11c50451289f93a/openvex_json_schema.json) | Schema at a fixed commit for checking VEX files with other tools |
 | [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use) | Review triggers, permissions and dependency pinning |
 | [Private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately) | Set up a confidential reporting route |
 | [Artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) | Supported plans for the opt-in [attested workflow](github.md#sign-candidates-with-github-attestations) |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- `monitor` now writes a private [vulnerability dashboard](docs/vex.md) and `report.json` alongside the scan records, including after a blocking result. Filter by release, severity, review status or decision. Expand a finding to compare the same advisory across packages and releases.
+- Run `dashboard EVIDENCE` offline to review a saved monitor directory. You can [try five fictional releases](docs/vex.md#try-it-offline) without Grype. Replaying evidence never approves a release or refreshes its scan.
+- Both commands accept `--vex FILE` for a reviewed subset of OpenVEX 0.2.0. Each statement applies to one SBOM digest, advisory ID and versioned package URL. A review expires after 90 days or when severity or suggested fixes change. Invalid, unmatched or stale reviews fail the command. No status suppresses a finding or an existing block.
+- The [monitor workflow](docs/github.md#supply-a-reviewed-vex-file) accepts `vex`. The supplied callers use `KIT_VEX`. The workflow rejects links in parent directories, parent steps and control characters in input paths. Set `KIT_EVIDENCE_PUBLIC_KEY` to retain encrypted reports.
+- Keep enrolled SBOMs in regular files with flat `*.cdx.json` names and lowercase SHA-256 digests. A malformed index stops monitoring. A changed SBOM, an unusable finding identity or incomplete evidence marks that release unchecked. `monitor` saves nonempty Grype diagnostics privately as `*.grype.stderr`.
+- The public bundle layout and release manifest remain unchanged. Use the kit version that built the ZIP for verification. The SBOM records that version, so ZIP digests change in 0.5.0.
+
 ## 0.4.0
 
 - [Pin a model](docs/registry.md) from Hugging Face Hub or MLflow Model Registry. `pin-model` resolves a commit or numbered version and downloads one weight file for review. A reviewer can supply an independent SHA-256. The kit warns when an MLflow pin trusts the first download.

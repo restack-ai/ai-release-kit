@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 import zlib
+from collections import Counter
+from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -14,11 +17,14 @@ from . import provenance
 from .bundle import build, verify
 from .core import (DIGEST, SEVERITIES, digest, encode, exception_expiry, identity, load_project,
                    read, require, start_evidence, validate_manifest)
+from .dashboard import render
 from .pins import PREFIX as PIN_PREFIX
 from .pins import check_claim, pin_id, read_pin, weight_format
 from .scanners import check_pin, check_review_evidence, discover, monitor, review
 from .sources import (assemble, committed_project, export_component, fetch_sources,
                       repository_slug)
+from .triage import read_snapshot
+from .vex import assess, utc
 
 SECRETS = {"COSIGN_PASSWORD", "HF_TOKEN", "MLFLOW_TRACKING_TOKEN"}
 
@@ -161,6 +167,11 @@ def arguments(argv):
     recheck = sub.add_parser("monitor", help="rescan enrolled public release SBOMs")
     recheck.add_argument("--require-enrolled", action="store_true",
                          help="fail if the support index is empty")
+    replay = sub.add_parser("dashboard", help="rebuild the private dashboard offline from monitor evidence")
+    replay.add_argument("evidence", type=Path, metavar="EVIDENCE", help="trusted monitor output directory")
+    for command in (recheck, replay):
+        command.add_argument("--vex", type=Path, metavar="FILE",
+                             help="reviewed OpenVEX file to compare with the findings, never a waiver")
     inspect = sub.add_parser("inventory", help="propose packages for an unreviewed build")
     inspect.add_argument("target", type=Path)
     inspect.add_argument("--archive", action="store_true", help="inspect a Docker archive")
@@ -351,6 +362,70 @@ def restore_models(args):
           "This is not a release approval.")
 
 
+def report_problems(vex, releases):
+    results = Counter(r["result"] for r in releases)
+    statuses = Counter(f["status"] for r in releases for f in r["findings"])
+    print(f"Dashboard: {results['blocking']} blocking, {results['error']} incomplete, "
+          f"{results['review']} below the threshold, {results['clean']} without findings")
+    print(f"Findings: {statuses.total()} in complete scans, {statuses['unreviewed']} unreviewed")
+    print("A dashboard cannot approve a release. VEX never waives a finding.")
+    problems = [
+        (results["error"], f"incomplete coverage of {results['error']} release(s)"),
+        (vex["state"] == "rejected", f"VEX file rejected: {vex['error']}"),
+        (statuses["stale"], f"stale VEX review of {statuses['stale']} finding(s)"),
+        (vex["unmatched"], f"{len(vex['unmatched'])} VEX statement(s) without a current finding"),
+    ]
+    return [reason for found, reason in problems if found]
+
+
+def write_dashboard(evidence, output, vex_path):
+    as_of = datetime.now(timezone.utc).replace(microsecond=0)
+    block_at, releases = read_snapshot(evidence)
+    vex, draft, reviewed = assess(releases, vex_path, as_of)
+    report = {"schema": 1, "as_of": utc(as_of), "block_at": block_at, "vex": vex, "releases": releases}
+    files = {"report.json": encode(report, ensure_ascii=False), "dashboard.html": render(report)}
+    if draft:
+        files["draft.openvex.json"] = encode(draft, ensure_ascii=False)
+        if any(r["result"] == "error" for r in releases):
+            print("The draft omits unchecked releases. Restore coverage before replacing a review.")
+    if reviewed:
+        files["reviewed.openvex.json"] = encode(reviewed, ensure_ascii=False)
+    # Only monitor reports beside its own evidence. Any other destination must be new.
+    output.mkdir(parents=True, exist_ok=output == evidence, mode=0o700)
+    for name, data in files.items():
+        with (output / name).open("xb") as stream:
+            stream.write(data)
+    print("Wrote", ", ".join(files))
+    return report_problems(vex, releases)
+
+
+def recheck_releases(args, output):
+    folder = args.sources.parent if args.sources else args.project
+    if args.sources:
+        require(args.sources.is_file(), "missing sources file")
+    policy = read(folder / "policy.json")
+    require(policy["block_at"] in SEVERITIES, "invalid monitor threshold")
+    scanned = monitor(Path("supported"), output, policy["block_at"],
+                      lambda: write_dashboard(output, output, args.vex))
+    if scanned:
+        print("Supported releases scanned:", scanned)
+        return
+    message = "No supported releases enrolled. No historical releases scanned."
+    require(not args.require_enrolled, message)
+    require(not args.vex, message + " The VEX file was not checked.")
+    warn(message)
+
+
+def replay_evidence(args, output):
+    output = output.parent.resolve() / output.name
+    require(not output.exists() and not output.is_symlink(),
+            "dashboard output already exists, choose a new --out")
+    require(not output.is_relative_to(args.evidence.resolve()),
+            "write the dashboard outside the monitor evidence")
+    problems = write_dashboard(args.evidence, output, args.vex)
+    require(not problems, "; ".join(problems))
+
+
 def cli(argv=None):
     args = arguments(argv)
     command = args.command
@@ -361,18 +436,9 @@ def cli(argv=None):
         discover(args.target, output, args.archive)
         print("Review proposed inventory:", output / "packages.json")
     elif command == "monitor":
-        folder = args.sources.parent if args.sources else args.project
-        if args.sources:
-            require(args.sources.is_file(), "missing sources file")
-        policy = read(folder / "policy.json")
-        require(policy["block_at"] in SEVERITIES, "invalid monitor threshold")
-        scanned = monitor(Path("supported"), output, policy["block_at"])
-        if scanned:
-            print("Supported releases scanned:", scanned)
-        else:
-            message = "No supported releases enrolled. No historical releases scanned."
-            require(not args.require_enrolled, message)
-            warn(message)
+        recheck_releases(args, output)
+    elif command == "dashboard":
+        replay_evidence(args, output)
     elif command == "pin-model":
         propose_pin(args)
     elif command == "fetch-models":
@@ -403,4 +469,7 @@ if __name__ == "__main__":
         cli()
     except (ValueError, KeyError, TypeError, OSError, RuntimeError, BadZipFile, zlib.error,
             subprocess.SubprocessError) as err:
+        if sys.stdout is not None:
+            with suppress(OSError, ValueError):
+                sys.stdout.flush()
         sys.exit(f"STOP: {err}")
